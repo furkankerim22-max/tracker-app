@@ -1,6 +1,6 @@
 /* The screens. Everything is drawn from Core.view(), and every tap goes through ACT. */
 (function () {
-  const VERSION = '1.0', $ = (s, r) => (r || document).querySelector(s), C = Calc;
+  const VERSION = '1.0.1', $ = (s, r) => (r || document).querySelector(s), C = Calc;
   const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }, put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   let lang = get('lang', /^tr/i.test(navigator.language) ? 'tr' : 'en'), T = TEXT[lang];
   const S = { tab: 'today', food: null, gym: { week: null, session: null, open: null, drafts: {}, how: false, allW: false }, prog: { seg: 'recent', week: null, month: null, full: false, days: false, res: false, lifts: false }, weigh: '', scroll: {} };
@@ -228,10 +228,13 @@
     held = false; M = model(); v.innerHTML = ({ today, food, gym, progress, settings })[S.tab]();
     v.className = 'v-' + S.tab; chrome();
   }
+  let waitFrom = 0;
   function chrome() {
     $('#tabs').innerHTML = ['today', 'food'].map(tab).join('') + `<button type="button" class="plus${sheet && sheet.kind === 'add' ? ' x' : ''}" data-a="add" aria-label="${T.add}">${svg('plus')}</button>` + ['gym', 'progress'].map(tab).join('');
-    const w = Core.waiting().length, f = Core.failed().length, off = Core.state() === 'off', el = $('#net');
-    el.hidden = !(f || (w && off) || off) || S.tab === 'settings'; el.className = f ? 'bad' : ''; el.textContent = f ? T.failN(f) : w ? T.waitN(w) : off && Core.at() ? T.offline(stamp(Core.at())) : T.net;
+    const w = Core.waiting().length, f = Core.failed().length, off = Core.state() === 'off' || !navigator.onLine, el = $('#net');
+    if (!w) waitFrom = 0; else if (!waitFrom) { waitFrom = Date.now(); setTimeout(chrome, 4100); } // a weak signal: say so after 4 seconds
+    const slow = waitFrom && Date.now() - waitFrom >= 4000;
+    el.hidden = !(f || off || slow) || S.tab === 'settings'; el.className = f ? 'bad' : ''; el.textContent = f ? T.failN(f) : w ? T.waitN(w) : off && Core.at() ? T.offline(stamp(Core.at())) : T.net;
   }
   const tab = (k) => `<button type="button" data-a="go" data-v="${k}"${S.tab === k ? ' aria-current="page"' : ''}>${svg(k)}${T[k]}</button>`;
   function go(t) { const v = $('#view'); S.scroll[S.tab] = v.scrollTop; const back = S.tab !== t; S.tab = t; if (document.activeElement) document.activeElement.blur(); render(); v.scrollTop = back ? S.scroll[t] || 0 : 0; }
@@ -347,6 +350,7 @@
   });
   document.documentElement.lang = lang;
   if (!Core.linked()) setup(); else { $('#app').hidden = false; if (Core.ready()) render(); else chrome(); Core.refresh(); }
+  addEventListener('offline', () => { if (Core.linked()) chrome(); }); addEventListener('online', () => { if (Core.linked()) chrome(); });
   setInterval(() => { if (M && M.t !== C.today() && !document.hidden) render(); }, 30000);
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
