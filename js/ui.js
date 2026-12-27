@@ -1,6 +1,6 @@
 /* The screens. Everything is drawn from Core.view(), and every tap goes through ACT. */
 (function () {
-  const VERSION = '1.6', $ = (s, r) => (r || document).querySelector(s), C = Calc;
+  const VERSION = '1.6.1', $ = (s, r) => (r || document).querySelector(s), C = Calc;
   const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }, put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   let lang = get('lang', /^tr/i.test(navigator.language) ? 'tr' : 'en'), T = TEXT[lang];
   const S = { tab: 'today', food: null, gym: { week: null, session: null, open: null, drafts: {}, allW: false }, prog: { seg: 'recent', week: null, month: null, full: false, days: false, res: false, lifts: false }, weigh: '', scroll: {} };
@@ -223,7 +223,9 @@
   function period(type) {
     const all = C.periods(M.ds.filter((d) => d.date <= M.t), M.v.plan), list = all.filter((x) => x.type === type), p = S.prog; if (!list.length) return `<p class="empty">${T.noData}</p>`;
     let i = list.findIndex((x) => x.key === p[type]); if (i < 0) i = list.length - 1; const c = list[i], P = M.G.protein;
-    const rep = M.v.reports.find((r) => String(r['Type']).trim().toLowerCase() === type && String(r['Period']).trim().slice(0, type === 'week' ? 10 : 7) === c.key), verdict = rep ? String(rep['Verdict'] || '') : '';
+    // Each report has a Turkish row beside the English one ("Week TR", "Month TR"). Anything missing there falls back to English.
+    const row = (k) => M.v.reports.find((r) => String(r['Type']).trim().toLowerCase() === k && String(r['Period']).trim().slice(0, type === 'week' ? 10 : 7) === c.key), en = row(type), tr = lang === 'tr' ? row(type + ' tr') : null;
+    const rep = tr ? Object.assign({}, en, Object.fromEntries(Object.entries(tr).filter(([, v]) => v != null && v !== ''))) : en, verdict = rep ? String(rep['Verdict'] || '') : '';
     const cut = verdict.length > 150 ? (verdict.slice(0, 220).match(/^.{40,}?[.!?](?=\s)/) || [verdict.slice(0, 140) + '…'])[0] : verdict, rows = M.ds.filter((d) => d.logged && d.date >= c.start && d.date <= c.end && d.date <= M.t);
     const report = !rep ? `<p class="note">${T.noReport}</p>` : `<p class="vd">${esc(p.full ? verdict : cut)}</p>` + (p.full ? [['well', 'Went well'], ['fix', 'To fix'], ['focus', 'Focus']].filter((x) => rep[x[1]]).map((x) => `<h2 class="q">${T[x[0]]}</h2><p class="vt">${esc(rep[x[1]])}</p>`).join('') : '') + btn('more', p.full ? T.less2 : T.report, 'more', ' data-v="full"');
     const wUp = type === 'week' ? C.weighDay(M.ds, C.addDays(c.key, 7)) : c.end >= M.t ? C.addDays(C.monday(c.end), 7) : C.addDays(c.end, 7), kg = M.ds.filter((d) => d.weight != null && d.date <= wUp && d.date <= M.t);
