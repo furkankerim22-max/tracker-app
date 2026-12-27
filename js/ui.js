@@ -1,6 +1,6 @@
 /* The screens. Everything is drawn from Core.view(), and every tap goes through ACT. */
 (function () {
-  const VERSION = '1.5', $ = (s, r) => (r || document).querySelector(s), C = Calc;
+  const VERSION = '1.5.1', $ = (s, r) => (r || document).querySelector(s), C = Calc;
   const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }, put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   let lang = get('lang', /^tr/i.test(navigator.language) ? 'tr' : 'en'), T = TEXT[lang];
   const S = { tab: 'today', food: null, gym: { week: null, session: null, open: null, drafts: {}, allW: false }, prog: { seg: 'recent', week: null, month: null, full: false, days: false, res: false, lifts: false }, weigh: '', scroll: {} };
@@ -144,13 +144,16 @@
   const pick = (k, vals, cur, f, label, i) => { const o = vals.map(String); if (cur !== '' && cur != null && !o.includes(String(cur))) o.push(String(cur)); return `<label class="pk"><em>${label}</em><select data-k="${k}"${i == null ? '' : ` data-i="${i}"`}>${o.map((v) => `<option value="${esc(v)}"${String(cur) === v ? ' selected' : ''}>${esc(f ? f(v) : v)}</option>`).join('')}</select></label>`; };
   const pm = (k, i, inner) => `<div class="pm">${inner}<div>${btn('step', '−', '', ` data-k="${k}" data-i="${i}" data-v="-1" aria-label="−"`)}${btn('step', '+', '', ` data-k="${k}" data-i="${i}" data-v="1" aria-label="+"`)}</div></div>`;
   const kgPick = (d, i, label) => (d.other === i ? `<label class="pk"><em>${label}</em><input data-k="w" data-i="${i}" inputmode="decimal" placeholder="kg" value="${esc(d.w[i])}"></label>` : pick('w', (d.w[i] ? [] : ['']).concat(d.opts, '__'), d.w[i], (v) => (v === '__' ? T.otherW : v === '' ? '–' : v === 'BW' ? 'BW' : n(+v, 1) + ' kg'), label, i));
-  // One button: green while the boxes still say the aim, red Save once a number is changed.
-  function mainBtn(X, r, d) {
-    const A = X.aimsFor(r, d.used), done = X.isDone(r), v = values(d), num = d.r ? d.r.length : 0;
-    const full = (s) => { const p = String(s).split('/').map((x) => x.trim().replace(/s$/, '')); return (p.length === 1 ? Array(num).fill(p[0]) : p).join('/'); };
-    const is = !done && num && (A.w || A.r) && (!A.w || full(A.w) === full(v.w)) && (!A.r || full(A.r) === full(v.r));
-    return is ? btn('hit', T.hitAim, 'gn') : btn('save', done ? T.update : T.save, 'go');
+  // How the numbers in the boxes compare with the aim, by the same rule as the tick afterwards: 'hit', 'beat', or '' when under it or without an aim.
+  function versus(X, r, d) {
+    const A = X.aimsFor(r, d.used), v = values(d), num = d.r ? d.r.length : 1;
+    if (X.aimStatus(Object.assign({}, r, { 'Done': 'Yes', 'Used swap': d.used, 'Weight': v.w, 'Reps': v.r }), d.kind) !== 'hit') return '';
+    if (!d.r) return d.kind !== 'circuit' && parseInt(v.r, 10) > parseInt(A.r, 10) || d.kind === 'circuit' && parseInt(v.w, 10) > parseInt(A.w, 10) ? 'beat' : 'hit';
+    const full = (x) => { const q = String(x).split('/').map((y) => y.trim().replace(/s$/, '')); return (q.length === 1 ? Array(num).fill(q[0]) : q).join('/'); };
+    return (!A.w || full(A.w) === full(v.w)) && (!A.r || full(A.r) === full(v.r)) ? 'hit' : 'beat';
   }
+  // One button: green at or above the aim, plain below it. Never red: lifting less is not a mistake.
+  function mainBtn(X, r, d) { const k = versus(X, r, d), done = X.isDone(r); return btn('save', done ? T.update : k === 'hit' ? T.hitAim : k === 'beat' ? T.beatAim : T.save, k ? 'gn' : 'go pl'); }
   function exercise(g, r, i) {
     const X = g.X, used = String(r['Used swap'] || '').trim(), done = X.isDone(r), st = done ? X.aimStatus(r, X.kindOf(r, used)) : null, A0 = X.aimsFor(r, used);
     if (g.open !== r.Row) return btn('open', `<span>${done ? `<s class="${st === 'miss' ? 'm' : ''}">✓</s>` : ''}${esc(used || r['Exercise'])}</span><em>${done ? pair(r['Weight'], r['Reps']) : pair(A0.w, A0.r)}</em>`, 'ex sm' + (done ? ' dn' : ''), ` data-v="${r.Row}"`);
@@ -379,8 +382,7 @@
     sets: (d) => { const x = openRow().d; if (d.v > 0) { x.r.push(x.r[x.r.length - 1]); x.w.push(x.w[x.w.length - 1]); } else if (x.r.length > 1) { x.r.pop(); x.w.pop(); } keepDraft(x); render(); },
     per: () => { const x = openRow().d; x.per = !x.per; x.other = null; x.w = x.r.map((_, i) => (x.per ? x.w[i] || x.w[0] : x.w[0])); keepDraft(x); render(); },
     swap: (v) => { const { g, r, d } = openRow(); if (!!v.v === !!d.used) return; keepDraft(S.gym.drafts[r.Row] = fill(g.X, r, d.used ? '' : String(r['Swap']).trim())); render(); },
-    hit: () => { const { g, r, d } = openRow(), A = g.X.aimsFor(r, d.used); savePlan(r, A.w, A.r, true, d.used, T.aimHit + ': ' + d.name); next(g, r); },
-    save: () => { const { g, r, d } = openRow(), v = values(d); if (!v.w && !v.r) return; savePlan(r, v.w, v.r, true, d.used, T.saved + ': ' + d.name); next(g, r); },
+    save: () => { const { g, r, d } = openRow(), v = values(d); if (!v.w && !v.r) return; const k = versus(g.X, r, d); savePlan(r, v.w, v.r, true, d.used, (k === 'hit' ? T.aimHit : k ? T.aimBeat : T.saved) + ': ' + d.name); next(g, r); },
     clear: () => { const { g, r } = openRow(); savePlan(r, '', '', false, '', T.removed(r['Exercise'])); S.gym.open = r.Row; S.gym.session = g.s; render(); },
     pseg: (d) => { S.prog.seg = d.v; S.prog.full = false; render(); $('#view').scrollTop = 0; }, per2: (d) => { S.prog[d.t] = d.v; S.prog.full = S.prog.res = false; render(); }, more: (d) => { S.prog[d.v] = !S.prog[d.v]; render(); },
     bar: (d, el) => { const s = el.closest('.cb'), e = $('em', s), on = el.classList.contains('on'); s.querySelectorAll('.on').forEach((x) => x.classList.remove('on')); if (!on) el.classList.add('on'); e.textContent = on ? e.dataset.sub : d.t; e.classList.toggle('hot', !on); },
