@@ -46,6 +46,22 @@ function Gym(plan, week, words) {
     const set = new Set(range(lo, hi, 1).concat(ks));
     return ['BW'].concat([...set].sort((x, y) => x - y).map(String));
   }
+  // The weight one tap of + or - moves to: the next weight that machine really has, judged from what was logged on it.
+  const STACK_B = [4.5, 9, 14, 18, 23, 27, 32, 36, 41, 45, 50, 54, 59, 64, 68, 73, 77, 82, 86, 91];
+  function stepWeight(name, cur, dir) {
+    cur = Number(cur); if (!(cur > 0)) return dir > 0 ? '1' : '';
+    const k = exKey(name), seen = [], add = (w) => nums(w).forEach((x) => { const v = Number(x); if (v > 0) seen.push(v); });
+    plan.forEach((r) => { const u = ft.text(r['Used swap']).trim(); if (exKey(u || ft.text(r['Exercise'])) === k && isDone(r)) add(r['Weight']); });
+    const fits = (l) => seen.every((v) => l.includes(v)); let list;
+    if (isCable2(name)) list = CABLE2;
+    else if (isCable(name) && !(/\bDB\b|dumbbell/i.test(name) && !CABLE.includes(cur))) list = CABLE;
+    else if (/dumbbell|\bDB\b|hammer|lateral raises|goblet|kettlebell|swing|carry|lunge|ball|twist/i.test(name) && !/machine/i.test(name)) list = range(1, 8, 1).concat(range(10, 60, 2));
+    else if (/smith/i.test(name)) return String(Math.round(Math.max(5, cur + 5 * dir) * 10) / 10);
+    else { const a = fits(CABLE2), b = fits(STACK_B); list = a && !b ? CABLE2 : b && !a ? STACK_B : a ? [...new Set(CABLE2.concat(STACK_B))].sort((x, y) => x - y) : null; }
+    if (!list) return String(Math.max(1, Math.round((cur + dir) * 10) / 10));
+    const nx = dir > 0 ? list.find((v) => v > cur + .05) : list.filter((v) => v < cur - .05).pop();
+    return String(nx == null ? cur : nx);
+  }
   // Optional rowing minutes count towards the bike finisher in the same session.
   const rowedMin = (r) => /^bike \((finisher|optional)\)/i.test(ft.text(r['Exercise'])) ? (rowsNow() || []).filter((x) => ft.text(x['Session']) === ft.text(r['Session']) && /rowing machine \(optional/i.test(ft.text(x['Exercise'])) && isDone(x)).reduce((s, x) => s + (parseInt(ft.text(x['Reps']), 10) || 0), 0) : 0;
   // Aim check: every set at or above the aim's weight and reps.
@@ -88,7 +104,7 @@ function Gym(plan, week, words) {
     return at(w, Array.from({ length: n }, (_, i) => { const d = dr[i] == null ? low : dr[i]; return dr[i] == null ? d : Math.max(d, Math.min(hi, d + (best - d >= 2 ? 2 : 1))); }).join('/'));
   }
   const sessDone = (rows, s) => { const rs = rows.filter((r) => ft.text(r['Session']) === s && !/optional/i.test(ft.text(r['Exercise']))); return rs.length > 0 && rs.filter(isDone).length >= Math.ceil(rs.length * 0.75); };
-  return { rows: rowsNow(), isDone, aimsFor, lastTime, nums, fmtW, kindOf, range, weightOpts, rowedMin, aimStatus, nextAim, sessDone, exKey, doneAt };
+  return { rows: rowsNow(), isDone, aimsFor, lastTime, nums, fmtW, kindOf, range, weightOpts, stepWeight, rowedMin, aimStatus, nextAim, sessDone, exKey, doneAt };
 }
 root.Gym = Gym; if (typeof module !== 'undefined') module.exports = Gym;
 })(typeof window !== 'undefined' ? window : globalThis);
