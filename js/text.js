@@ -2,7 +2,7 @@
 window.TEXT = {
 en: {
   today: 'Today', food: 'Food', gym: 'Gym', progress: 'Progress', add: 'Add', settings: 'Settings',
-  type: { Gym: 'Gym day', Normal: 'Normal day', Light: 'Light day', Free: 'Free day' }, dayType: 'What kind of day is it?',
+  type: { Gym: 'Gym day', Normal: 'Normal day', Light: 'Light day', Free: 'Free day' }, myWeek: 'My week', rest: 'Rest', kind: { Gym: 'Gym', Normal: 'Normal', Light: 'Light', Free: 'Free' }, isDone: 'Done', ofSess: (a, b) => a + ' of ' + b + ' sessions · minimum 3', sessMin: 'sessions · minimum 3', freeN: (x) => (x === 1 ? 'Free day' : 'Free days'), weekTarget: 'target deficit', defOf: (x) => 'deficit · target ' + x, noDef: 'No deficit planned', dayTypes: 'Day types so far', dayTypesSub: 'How many of each, and what you ate on average', avgK: (x) => x + ' kcal a day',
   left: 'Calories left', over: 'Over target by', eaten: 'Eaten', target: 'Target', goal: 'Goal',
   hadith: 'The strong believer is better and more beloved to Allah than the weak believer.',
   hadithFull: 'The strong believer is better and more beloved to Allah than the weak believer, and there is good in both. Strive for what benefits you, seek help from Allah and do not give up. If something happens to you, do not say, “If only I had done this or that.” Say, “Allah decreed it, and He does what He wills,” because “if only” opens the door to the work of Shaytan.',
@@ -42,7 +42,7 @@ en: {
 },
 tr: {
   today: 'Bugün', food: 'Yemek', gym: 'Gym', progress: 'Gelişim', add: 'Ekle', settings: 'Ayarlar',
-  type: { Gym: 'Gym günü', Normal: 'Normal gün', Light: 'Hafif gün', Free: 'Serbest gün' }, dayType: 'Bugün nasıl bir gün?',
+  type: { Gym: 'Gym günü', Normal: 'Normal gün', Light: 'Hafif gün', Free: 'Serbest gün' }, myWeek: 'Haftam', rest: 'Dinlenme', kind: { Gym: 'Gym', Normal: 'Normal', Light: 'Hafif', Free: 'Serbest' }, isDone: 'Tamam', ofSess: (a, b) => a + '/' + b + ' seans · en az 3', sessMin: 'seans · en az 3', freeN: () => 'serbest gün', weekTarget: 'hedef açık', defOf: (x) => 'açık · hedef ' + x, noDef: 'Açık hedefi yok', dayTypes: 'Şimdiye kadarki günler', dayTypesSub: 'Her birinden kaç gün ve ortalama yediğin', avgK: (x) => 'günde ' + x + ' kcal',
   left: 'Kalan kalori', over: 'Hedefi aştın', eaten: 'Yenen', target: 'Hedef', goal: 'Hedef',
   hadith: 'Kuvvetli mümin, zayıf müminden daha hayırlı ve Allah’a daha sevimlidir.',
   hadithFull: 'Kuvvetli mümin, zayıf müminden daha hayırlı ve Allah’a daha sevimlidir; ama her ikisinde de hayır vardır. Sana faydalı olan şeye gayret et, Allah’tan yardım iste ve acze düşme. Başına bir şey gelirse “Şöyle yapsaydım böyle olurdu” deme; “Allah’ın takdiri böyleymiş, O dilediğini yapar” de. Çünkü “keşke” sözü şeytanın işine kapı açar.',

@@ -1,6 +1,6 @@
 /* The screens. Everything is drawn from Core.view(), and every tap goes through ACT. */
 (function () {
-  const VERSION = '1.5.1', $ = (s, r) => (r || document).querySelector(s), C = Calc;
+  const VERSION = '1.6', $ = (s, r) => (r || document).querySelector(s), C = Calc;
   const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }, put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   let lang = get('lang', /^tr/i.test(navigator.language) ? 'tr' : 'en'), T = TEXT[lang];
   const S = { tab: 'today', food: null, gym: { week: null, session: null, open: null, drafts: {}, allW: false }, prog: { seg: 'recent', week: null, month: null, full: false, days: false, res: false, lifts: false }, weigh: '', scroll: {} };
@@ -49,9 +49,25 @@
     }).join('');
     return `<section class="cb"><h3>${title}</h3><em data-sub="${esc(sub)}">${sub}</em><svg viewBox="0 -18 ${W} ${H + 40}" role="img" aria-label="${esc(title)}">${s}${o.ref ? `<path class="r" d="M0 ${y(o.ref).toFixed(1)}H${W}"/>` : ''}</svg></section>`;
   }
-  function week7(r) {
-    const hi = Math.max(1, ...r.map((d) => Math.max(d.calories, d.earned || 0))) * 1.04, pc = (v) => (v / hi * 100).toFixed(1);
-    return r.map((d) => `<span><span><u class="${isOver(d) ? 'w' : ''}" style="height:${pc(d.calories)}%"></u><s style="bottom:${pc(d.earned || 0)}%"></s></span><small>${date(d.date, { weekday: 'short' })}</small></span>`).join('');
+  /* ---------- My week: day types and sessions, planned and done ---------- */
+  const MAIN = ['A', 'B', 'C', 'D']; // the normal week, in this order
+  // A gym day that has not happened yet gets the next session that is still open. "Plan: Paintball" (or "Plan: C") in the day's Notes overrides that.
+  function weekPlan(mon) {
+    const sun = C.addDays(mon, 6), t = M.t, X = Gym(M.v.plan, mon, words()), names = {}, done = {}, has = new Set();
+    M.v.plan.forEach((r) => { const m = /^(\w+) · (.+)$/.exec(nice(r['Session'] || '')); if (m) names[m[1]] = m[2]; });
+    const add = (d, l) => { if (d >= mon && d <= sun && !has.has(l)) { has.add(l); (done[d] = done[d] || []).push(l); } };
+    M.v.workouts.forEach((w) => { const m = /^Gym · (\w+)\b/.exec(String(w['Type'] || '')); if (m) add(C.iso(w['Date']), m[1]); });
+    [...new Set(X.rows.map((r) => r['Session']))].forEach((q) => { if (q && X.sessDone(X.rows, q)) add(X.rows.filter((r) => r['Session'] === q && X.isDone(r)).map((r) => serialIso(r['Date'])).sort().pop(), String(q).split(' · ')[0]); });
+    const note = (d) => { const r = M.v.daily.find((x) => C.iso(x['Date']) === d), m = /\bPlan:\s*([^;\n]+)/i.exec((r && r['Notes']) || ''); return m ? m[1].trim() : ''; };
+    const days = M.ds.filter((d) => d.date >= mon && d.date <= sun).map((d) => { const label = note(d.date), l = done[d.date] || null; return { d, done: l, label: label && !names[label] ? label : '', letter: !l && names[label] && d.date >= t && !has.has(label) ? label : '' }; });
+    const left = MAIN.filter((l) => !has.has(l) && !days.some((x) => x.letter === l));
+    days.forEach((x) => { if (x.d.type === 'Gym' && x.d.date >= t && !x.done && !x.letter && !x.label) x.letter = left.shift() || ''; });
+    return { mon, sun, days, names, done: has.size, planned: has.size + days.filter((x) => x.letter).length };
+  }
+  const tag = (x) => (x.done ? '✓ ' + x.done.join(' ') : x.letter || (x.label ? x.label : x.d.type === 'Normal' ? T.rest : T.kind[x.d.type]));
+  function weekStrip(w) {
+    const hi = Math.max(1, ...w.days.map((x) => Math.max(x.d.calories, x.d.earned || 0))) * 1.04, pc = (v) => (v / hi * 100).toFixed(1);
+    return w.days.map((x) => `<span class="${x.d.date === M.t ? 'td' : x.d.date > M.t ? 'ft' : ''}"><span><u class="${isOver(x.d) ? 'w' : ''}" style="height:${pc(x.d.calories)}%"></u><s style="bottom:${pc(x.d.earned || 0)}%"></s></span><small>${date(x.d.date, { weekday: 'short' })}</small><b class="${x.done ? 'g' : x.letter || x.label || x.d.type === 'Free' ? '' : 'q'}">${esc(tag(x))}</b></span>`).join('');
   }
   const calC = (r) => chart(T.calories, T.lineTarget, r, { k: 'calories', line: 'earned', bad: isOver, tip: (d) => n(d.calories) + ' / ' + n(d.earned) + ' kcal' });
   const defC = (r) => chart(T.deficit, T.lineTarget, r, { k: 'deficit', line: 'targetDeficit', bad: (d) => d.deficit < 0, tip: (d) => n(d.deficit) + ' / ' + n(d.targetDeficit) + ' kcal' });
@@ -68,7 +84,7 @@
   function today() {
     const { G, t, week: w } = M, d = M.day(t);
     if (!d) return `<header class="hd td"><h1>${long(t)}</h1>${btn('settings', svg('gear'), 'ib', ` aria-label="${T.settings}"`)}</header><p class="empty">${T.noDay}</p>`;
-    const left = d.earned - d.calories, over = left < 0, pGo = Math.max(0, G.protein - Math.round(d.protein)), sGo = 8000 - (d.steps || 0);
+    const wp = weekPlan(C.monday(t)), left = d.earned - d.calories, over = left < 0, pGo = Math.max(0, G.protein - Math.round(d.protein)), sGo = 8000 - (d.steps || 0);
     const wo = M.v.workouts.filter((x) => C.iso(x['Date']) === t).map((x) => String(x['Type'] || '').replace(/^Gym · /, ''));
     const line = [wo.join(', '), d.weights ? '+' + n(d.weights) + ' kcal ' + T.weights : '', d.cardio ? '+' + n(d.cardio) + ' kcal ' + T.cardio : ''].filter(Boolean).join(' · ');
     const wd = C.utc(t).getUTCDay(), mon = M.day(C.addDays(t, -1)), late = wd === 2 && !(mon && mon.weight != null), box = wd === 1 || late, has = d.weight != null;
@@ -80,7 +96,7 @@
     <div class="gr">${cell(T.protein, n(d.protein) + ' g', pGo ? T.toGo(n(pGo)) : T.goalHit, { a: 'go', d: ' data-v="food"', bar: d.protein / G.protein })}${cell(T.steps, d.steps == null ? '–' : n(d.steps), d.steps == null ? T.noSteps : sGo > 0 ? T.stepsToGo(n(sGo)) : T.goalHit, { a: 'add', d: ' data-focus="1"', bar: (d.steps || 0) / 8000 })}
     ${cell(T.deficit, d.logged ? n(d.deficit) : '–', T.target + ' ' + n(d.targetDeficit), { a: 'prog', d: ' data-v="week"' })}${cell(T.bank, w.days ? sign(w.bank) : '–', !w.days ? '' : w.bank > 0 ? T.ahead : w.bank < 0 ? T.behind : T.onTarget, { a: 'prog', d: ' data-v="week"', c: !w.days ? '' : w.bank >= 0 ? 'pos' : 'neg' })}
     ${btn('prog', `<span><i>${T.thisWeek}</i><em>${T.target} ${n(w.target)}${w.days ? ' · ' + T.fat(n2(w.fatKg, 2)) : ''}</em></span><strong>${w.days ? n(w.deficit) : '–'}</strong>`, 'c wide', ' data-v="week"')}
-    ${btn('prog', `<span><b>${T.last7}</b><em>${T.calVsTarget}</em></span><span class="wk" aria-hidden="true">${week7(M.past.slice(-7))}</span>`, 'c wide mini', ' data-v="recent"')}</div>`;
+    ${btn('week', `<span class="wh"><b>${T.myWeek}</b><em>${T.ofSess(wp.done, wp.planned)}</em></span><span class="wk my">${weekStrip(wp)}</span>`, 'c wide mini')}</div>`;
   }
 
   /* ---------- Food ---------- */
@@ -105,6 +121,7 @@
     const X = Gym(M.v.plan, week, words()), ss = [...new Set(X.rows.map((r) => r['Session']))].filter(Boolean);
     const key = 'gym-' + week; let s = g.session && ss.includes(g.session) ? g.session : get(key, '');
     if (!ss.includes(s) || (!g.session && X.sessDone(X.rows, s))) s = ss.find((k) => !X.sessDone(X.rows, k)) || ss[0];
+    if (!g.session && week === C.monday(M.t) && !X.rows.some((r) => X.isDone(r) && r['Session'] === s && serialIso(r['Date']) === M.t)) { const p = weekPlan(week).days.find((x) => x.d.date === M.t), q = p && p.letter && ss.find((k) => k.split(' · ')[0] === p.letter); if (q) s = q; }
     const rows = X.rows.filter((r) => r['Session'] === s);
     let open = g.open; if (open == null || !rows.some((r) => r.Row === open)) { const nx = rows.find((r) => !X.isDone(r) && !/optional/i.test(r['Exercise'])) || rows.find((r) => !X.isDone(r)); open = open === 0 ? 0 : nx ? nx.Row : 0; }
     return { X, weeks, week, ss, s, rows, open, done: ss.filter((k) => X.sessDone(X.rows, k)).length };
@@ -229,7 +246,7 @@
     const L = Object.values(lifts).filter((l) => l.p.length > 1); L.forEach((l) => l.p.sort((x, y) => x.at - y.at)); const show = S.prog.lifts ? L : L.slice(0, 8), sess = new Set(M.v.plan.filter(X.isDone).map((r) => r['Week'] + r['Session'])).size;
     const spark = (p) => { const hi = Math.max(...p.map((x) => x.w)), lo = Math.min(...p.map((x) => x.w)), y = (w) => (hi === lo ? 11 : 20 - (w - lo) / (hi - lo) * 18); return `<svg class="sp" viewBox="-3 -1 66 24" aria-hidden="true"><path d="M${p.map((x, i) => (i / (p.length - 1) * 58).toFixed(1) + ' ' + y(x.w).toFixed(1)).join('L')}"/><circle cx="58" cy="${y(p[p.length - 1].w).toFixed(1)}" r="3"/></svg>`; };
     return weightC(kg, goal, T.weightLine, a && b && goal ? T.toGoal(n(a.weight - b.weight, 1), n(Math.max(0, b.weight - goal), 1)) + '. ' + T.goalLine(goal) : T.mondays)
-      + `<section class="cb"><h3>${T.totals}</h3><div class="gr nob">${cell(T.totalDef, n(def), 'kcal')}${cell(T.totalFat, n2(def / 7700, 1) + ' kg', T.fromDeficit)}${cell(T.totalDays, log.length)}${cell(T.totalSess, sess)}</div></section>`
+      + `<section class="cb"><h3>${T.totals}</h3><div class="gr nob">${cell(T.totalDef, n(def), 'kcal')}${cell(T.totalFat, n2(def / 7700, 1) + ' kg', T.fromDeficit)}${cell(T.totalDays, log.length)}${cell(T.totalSess, sess)}</div></section><section class="cb"><h3>${T.dayTypes}</h3><em>${T.dayTypesSub}</em><div class="gr nob">${C.DAY_TYPES.map((k) => { const a = log.filter((d) => d.type === k), f = a.filter((d) => d.date < M.t); return cell(T.type[k], a.length, f.length ? T.avgK(n(C.mean(f, 'calories'))) : ''); }).join('')}</div></section>`
       + `<section class="cb"><h3>${T.lifts}</h3><em>${T.liftsSub}</em>${show.map((l) => { const f = l.p[0].w, e = l.p[l.p.length - 1].w, up = l.as ? e < f : e > f; return `<div class="rw lf"><span>${esc(l.name)}<em>${T.times(l.p.length)}${l.as ? ' · ' + T.assist : ''}</em></span>${spark(l.p)}<b class="${up ? 'g' : ''}">${n(f, 1)} → ${n(e, 1)} kg</b></div>`; }).join('') || `<p class="note">${T.noData}</p>`}${L.length > show.length ? btn('more', T.showAll, 'more', ' data-v="lifts"') : ''}</section>`;
   }
 
@@ -312,8 +329,14 @@
       h = `<h2>${T.add}</h2>${seg('aday', [['t', T.today], ['y', T.yesterday], ['o', T.other]], s.day)}${s.day === 'o' ? `<label class="fld"><input type="date" data-k="other" value="${s.other}" min="${M.ds[0].date}" max="${C.today()}"></label>` : ''}
         <input id="fs" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" placeholder="${T.find}" aria-label="${T.find}" value="${esc(s.q || '')}">
         ${s.g.length ? s.g.map((g, i) => `<h2 class="q">${esc(T.g[g.name] || g.name)}</h2><div class="qg">${g.b.map((b, j) => (b.unit ? `<form class="qk un" data-f="unit" data-g="${i}" data-b="${j}"><span><b>${esc(b.label)}</b><em>${n(b.k)} kcal · ${n(b.p, 1)} g / ${esc(b.unit)}</em></span><input name="n" inputmode="numeric" autocomplete="off" placeholder="${esc(b.unit)}" aria-label="${T.howMany}"><button class="go">${T.add}</button></form>` : btn('quick', `<b>${esc(b.label)}</b><em>${n(b.k)} kcal · ${n(b.p)} g</em>`, 'qk', ` data-g="${i}" data-b="${j}"`))).join('')}</div>`).join('') : `<p class="note">${T.noQuick}</p>`}<h2 class="q" id="hb">${T.before}</h2><div id="again">${again(s.q)}</div><div class="hide"><h2 class="q">${T.stepsFor}</h2><form class="inp" data-f="steps"><input name="steps" inputmode="numeric" autocomplete="off" placeholder="${day && day.steps != null ? n(day.steps) : '8.000'.replace('.', lang === 'tr' ? '.' : ',')}" aria-label="${T.steps}"><button class="go">${T.save}</button></form></div><p class="note">${T.askClaude}</p>`;
-    } else if (s.kind === 'type') {
-      const cur = M.day(M.t).type; h = `<h2>${T.dayType}</h2>${C.DAY_TYPES.map((k) => btn('settype', `<span>${T.type[k]}<em>${T.target} ${n(M.G[k])} kcal</em></span><b>${k === cur ? '✓' : ''}</b>`, 'rw', ` data-v="${k}"`)).join('')}`;
+    } else if (s.kind === 'week') {
+      const w = weekPlan(s.mon), first = C.monday(M.ds[0].date), end = C.addDays(C.monday(M.t), 28), past = w.sun < M.t, now = s.mon === C.monday(M.t), log = w.days.filter((x) => x.d.logged), free = w.days.filter((x) => x.d.type === 'Free').length;
+      h = `<h2>${T.myWeek}</h2><div class="nav">${btn('wmove', '‹', '', ` data-v="-7" aria-label="${T.weekOf}"${s.mon <= first ? ' disabled' : ''}`)}<b>${now ? T.thisWeek : span(w.mon, w.sun)}</b>${btn('wmove', '›', '', ` data-v="7" aria-label="${T.weekOf}"${s.mon >= end || !M.day(C.addDays(s.mon, 7)) ? ' disabled' : ''}`)}</div>`
+        + `<div class="pf"><div><b>${past ? w.done : w.planned}</b><em>${T.sessMin}</em></div><div><b>${free}</b><em>${T.freeN(free)}</em></div><div><b>${n(past ? C.sum(log.map((x) => x.d), 'deficit') : C.sum(w.days.map((x) => x.d), 'targetDeficit'))}</b><em>${past ? T.defOf(n(C.sum(w.days.map((x) => x.d), 'targetDeficit'))) : T.weekTarget}</em></div></div>`
+        + w.days.map((x) => { const d = x.d, l = x.done || (x.letter ? [x.letter] : null), k = T.kind[d.type], on = s.open === d.date;
+          const name = l ? T.kind.Gym + ' · ' + l.map((q) => q + ' ' + (w.names[q] || '')).join(' + ') : x.label ? k + ' · ' + x.label : d.type === 'Normal' ? k + ' · ' + T.rest.toLocaleLowerCase(loc()) : k;
+          const sub = [d.date === M.t ? T.today : '', x.done ? T.isDone : '', l && d.type !== 'Gym' ? k : '', d.type === 'Free' && d.date >= M.t ? T.noDef : ''].filter(Boolean).join(' · ');
+          return btn('wopen', `<span class="dd"><b>${date(d.date, { weekday: 'short' })}</b><em>${dm(d.date)}</em></span><span class="nm"><b class="${x.done ? 'g' : ''}">${esc(name)}</b>${sub ? `<em>${sub}</em>` : ''}</span><span class="kc">${d.logged ? `<b class="${isOver(d) ? 'w' : ''}">${n(d.calories)}</b><em>/ ${n(d.earned)} kcal</em>` : `<em>${n(d.earned)} kcal</em>`}</span>`, 'pw' + (on ? ' on' : ''), ` data-v="${d.date}" aria-expanded="${on}"`) + (on ? `<div class="po">${seg('dtype', C.DAY_TYPES.map((q) => [q, T.kind[q]]), d.type)}</div>` : ''); }).join('');
     } else if (s.kind === 'hadith') h = `<p class="hf">${T.hadithFull}</p><p class="note">${T.hadithSrc}<br>${T.hadithBy}</p>`;
     else if (s.kind === 'item') {
       const f = s.f, m = C.num(f['Calories']) || 0, p = C.num(f['Protein (g)']) || 0;
@@ -364,8 +387,10 @@
     add: (d) => { if (sheet && sheet.kind === 'add') { closeSheet(); return; } if (!Core.ready()) return; const t = C.today(), on = S.tab === 'food' && S.food && S.food < t ? S.food : t, y = C.addDays(t, -1); openSheet({ kind: 'add', day: on === t ? 't' : on === y ? 'y' : 'o', other: on < y ? on : C.addDays(t, -2) }); if (d.focus) { const i = $('#sheet [name=steps]'); if (i) { i.focus({ preventScroll: true }); $('#sheet .box').scrollTop = 1e5; } } },
     close: closeSheet, undo: () => { const f = undoFn; undoFn = null; $('#toast').hidden = true; if (f) { f(); toast(T.undone); } },
     reweigh: () => { S.reweigh = true; render(); const i = $('#wg'); if (i) { i.focus(); i.select(); } },
-    type: () => openSheet({ kind: 'type' }), hadith: () => openSheet({ kind: 'hadith' }),
-    settype: (d) => { const b = M.day(M.t).type; closeSheet(); if (b !== d.v) setDay('dayType', 'dayType', M.t, d.v, b, T.type[d.v]); },
+    type: () => openSheet({ kind: 'week', mon: C.monday(M.t), open: M.t }), week: () => openSheet({ kind: 'week', mon: C.monday(M.t), open: null }),
+    wmove: (d) => { sheet.mon = C.addDays(sheet.mon, +d.v); sheet.open = null; drawSheet(); }, wopen: (d) => { sheet.open = sheet.open === d.v ? null : d.v; drawSheet(); },
+    dtype: (d) => { const day = M.day(sheet.open); if (!day || day.type === d.v) return; setDay('dayType', 'dayType', day.date, d.v, day.type, short(day.date) + ': ' + T.kind[d.v]); },
+    hadith: () => openSheet({ kind: 'hadith' }),
     fday: (d) => { S.food = C.addDays(S.food && S.food <= M.t ? S.food : M.t, +d.v); if (S.food >= M.t) S.food = null; render(); },
     item: (d) => openSheet({ kind: 'item', f: M.rows[+d.i], x: '1' }), mult: (d) => { sheet.x = d.v; drawSheet(); },
     del: () => { const f = sheet.f, o = oldOf(f); closeSheet(); const id = Core.save({ action: 'foodDelete', old: o }, T.op.foodDelete + ': ' + o.item); toast(T.removed(o.item), () => { if (!Core.cancel(id)) Core.save({ action: 'food', date: o.date, meal: f['Meal'] || '', item: o.item, kcal: o.kcal, protein: o.protein, source: f['Source'] || '', notes: f['Notes'] || '' }, o.item); }); },
@@ -441,7 +466,7 @@
     s.hidden = false; $('#app').hidden = true;
   }
   Core.on((w) => {
-    if (w === 'data') { render(); if (sheet && sheet.kind === 'add' && !(document.activeElement && $('#sheet').contains(document.activeElement))) drawSheet(); }
+    if (w === 'data') { render(); const f = document.activeElement; if (sheet && (sheet.kind === 'week' || (sheet.kind === 'add' && !(f && $('#sheet').contains(f))))) drawSheet(); }
     else if (w === 'wake') { if (M && M.t !== C.today()) { S.food = null; S.tab = 'today'; render(); } } // a new day opens on Today
     else if (w.startsWith && w.startsWith('pass:')) setup(w.slice(5));
     else if (Core.ready()) { chrome(); if (S.tab === 'settings') render(); }
