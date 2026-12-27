@@ -52,3 +52,4 @@ table{width:100%;border-collapse:collapse;font-size:14.5px;margin-top:10px;font-
 body:has(#toast:not([hidden])) #net{bottom:calc(var(--bar) + 74px)}
 /* iOS 26 and later blur the top of a Home Screen app unless a solid, fixed, full-width box taller than 10px sits there. Do not remove. */
 #edge{position:fixed;top:0;left:0;right:0;height:max(12px,env(safe-area-inset-top));background-color:var(--bg);z-index:60}
+body:has(#sheet.up) #edge{background-color:#6c6b68}[data-theme=dark] body:has(#sheet.up) #edge{background-color:#060708}

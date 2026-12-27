@@ -1,6 +1,6 @@
 /* The screens. Everything is drawn from Core.view(), and every tap goes through ACT. */
 (function () {
-  const VERSION = '1.0.2', $ = (s, r) => (r || document).querySelector(s), C = Calc;
+  const VERSION = '1.0.3', $ = (s, r) => (r || document).querySelector(s), C = Calc;
   const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }, put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   let lang = get('lang', /^tr/i.test(navigator.language) ? 'tr' : 'en'), T = TEXT[lang];
   const S = { tab: 'today', food: null, gym: { week: null, session: null, open: null, drafts: {}, how: false, allW: false }, prog: { seg: 'recent', week: null, month: null, full: false, days: false, res: false, lifts: false }, weigh: '', scroll: {} };
