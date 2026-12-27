@@ -1,9 +1,9 @@
 /* The screens. Everything is drawn from Core.view(), and every tap goes through ACT. */
 (function () {
-  const VERSION = '1.2', $ = (s, r) => (r || document).querySelector(s), C = Calc;
+  const VERSION = '1.3', $ = (s, r) => (r || document).querySelector(s), C = Calc;
   const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }, put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   let lang = get('lang', /^tr/i.test(navigator.language) ? 'tr' : 'en'), T = TEXT[lang];
-  const S = { tab: 'today', food: null, gym: { week: null, session: null, open: null, drafts: {}, how: false, allW: false }, prog: { seg: 'recent', week: null, month: null, full: false, days: false, res: false, lifts: false }, weigh: '', scroll: {} };
+  const S = { tab: 'today', food: null, gym: { week: null, session: null, open: null, drafts: {}, allW: false }, prog: { seg: 'recent', week: null, month: null, full: false, days: false, res: false, lifts: false }, weigh: '', scroll: {} };
   let sheet = null, M = null, held = false;
 
   /* ---------- Small helpers ---------- */
@@ -140,6 +140,9 @@
     const X = g.X, used = String(r['Used swap'] || '').trim(), done = X.isDone(r), st = done ? X.aimStatus(r, X.kindOf(r, used)) : null, A0 = X.aimsFor(r, used);
     if (g.open !== r.Row) return btn('open', `<span>${done ? `<s class="${st === 'miss' ? 'm' : ''}">✓</s>` : ''}${esc(used || r['Exercise'])}</span><em>${done ? pair(r['Weight'], r['Reps']) : pair(A0.w, A0.r)}</em>`, 'ex sm' + (done ? ' dn' : ''), ` data-v="${r.Row}"`);
     const d = draft(X, r), A = X.aimsFor(r, d.used), last = X.lastTime(r, d.name), swap = String(r['Swap'] || '').trim(), can = swap && !/^skip/i.test(swap), lift = d.kind === 'lift' || d.kind === 'hold';
+    // How to do it: the sheet's note, or our own line for the swap. A plain "3 × 8–12" is not repeated, a special target is.
+    const same = d.used && g.X.rows.find((x) => x['Exercise'] === d.used && x['Notes']), tip = How.text(d.name, d.used ? (same ? same['Notes'] : null) : String(r['Notes'] || ''), lang);
+    const tg = String(r['Target'] || '').split(';')[0].trim(), extra = d.used || d.kind === 'bike' || d.kind === 'walk' || /^\d+ × \d+[–-]\d+( s)?$/.test(tg) ? '' : tg, film = lift || d.row;
     let f;
     if (d.kind === 'bike') f = pick('a', X.range(1, d.row ? 10 : 6, 1), d.a, (v) => v + (d.row ? '/10' : '/6'), d.row ? T.damper : T.lever) + (d.row ? '' : pick('b', [''].concat(X.range(50, 110, 10)), d.b, (v) => (v === '' ? '–' : v === '110' ? '110+' : v + '–' + (+v + 10)), T.rpm)) + pick('min', X.range(1, 60, 1), d.min, null, T.min);
     else if (d.kind === 'walk') f = pick('a', X.range(3, 7, .5), d.a, (v) => n(+v, 1), T.speed) + pick('b', X.range(0, 15, 1), d.b, null, T.incl) + pick('min', X.range(1, 60, 1), d.min, null, T.min);
@@ -147,13 +150,14 @@
     else if (d.kind === 'stretch') f = pick('min', X.range(5, 30, 1), d.min, null, T.min);
     else { const reps = d.kind === 'hold' ? X.range(5, 120, 5) : X.range(0, 25, 1), rp = (j) => pick('r', reps, d.r[j], d.kind === 'hold' ? (v) => v + ' s' : null, T.set + ' ' + (j + 1), j);
       f = d.per ? d.r.map((_, j) => `<div class="col">${kgPick(d, j, T.set + ' ' + (j + 1))}${pick('r', reps, d.r[j], d.kind === 'hold' ? (v) => v + ' s' : null, '×', j)}</div>`).join('') : `<div class="kg">${kgPick(d, 0, T.weight)}</div>` + d.r.map((_, j) => rp(j)).join(''); }
-    return `<article class="ex" id="open"><div class="exh"><h3>${esc(d.name)}${d.used ? ` <small>${T.swapped}</small>` : ''}</h3><em>${T.of(i + 1, g.rows.length)}</em></div>
+    return `<article class="ex" id="open"><div class="exh"><h3>${esc(d.name)}</h3><em>${T.of(i + 1, g.rows.length)}</em></div>
+      <p class="ho">${esc(tip)}${tip && !/[.!?]$/.test(tip) ? '.' : ''}${extra ? ' ' + esc(extra) + '.' : ''}${film ? ` <a href="${esc(How.video(d.name))}" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M9.8 7.600l7 4.400-7 4.400z"/></svg>${T.watch}</a>` : ''}</p>
+      ${can ? `<div class="seg sws" role="tablist">${[['', r['Exercise']], ['1', d.used || swap]].map(([v, l]) => `<button type="button" role="tab" data-a="swap" data-v="${v}" aria-selected="${!!v === !!d.used}">${esc(String(l).replace(/\s*\((optional|DB or cable|dumbbells|finisher|cable, rope)\)/i, ''))}</button>`).join('')}</div>` : ''}
       <div class="two"><div><em>${T.aim}</em>${pair(A.w, A.r) || '–'}</div><div><em>${done ? T.youDid : T.lastTime}</em>${done ? pair(r['Weight'], r['Reps']) : last ? pair(last.w, last.rp) : T.first}</div></div>
       <div class="sets${d.per ? ' per' : ''}${lift ? '' : ' cardio'}" data-row="${r.Row}">${f}</div>
       ${lift ? `<div class="lk">${btn('sets', T.addSet, '', ' data-v="1"')}${d.r.length > 1 ? btn('sets', T.rmSet, '', ' data-v="-1"') : ''}${d.kind === 'lift' ? btn('per', d.per ? T.oneWeight : T.perSet) : ''}</div>` : ''}
       <div class="btns">${!done && lift && (A.w || A.r) ? btn('hit', T.hitAim, 'gn') : ''}${btn('save', done ? T.update : T.save, 'go')}</div>
-      <div class="lk">${btn('how', T.howTo, S.gym.how ? 'on' : '')}${can ? btn('swap', d.used ? T.swapBack : T.swapTo(esc(swap))) : ''}${done ? btn('clear', T.undoEx) : ''}</div>
-      ${S.gym.how ? `<p class="note">${esc(r['Notes'] || '')}${r['Target'] ? '<br>' + esc(r['Target']) : ''}</p>` : ''}</article>`;
+      ${done ? `<div class="lk">${btn('clear', T.undoEx)}</div>` : ''}</article>`;
   }
   function gym() {
     const g = gymState(); M.g = g;
@@ -312,7 +316,7 @@
   function savePlan(r, w, reps, done, used, msg) {
     const was = M.g.X.isDone(r), op = (o) => Object.assign({ action: 'plan', row: r.Row, week: r['Week'], session: r['Session'], exercise: r['Exercise'] }, o);
     const id = Core.save(op({ usedSwap: used, weight: w, reps, done, date: done ? (was ? serialIso(r['Date']) || C.today() : C.today()) : '' }), used || r['Exercise']);
-    delete S.gym.drafts[r.Row]; S.gym.how = false;
+    delete S.gym.drafts[r.Row];
     toast(msg, () => { delete S.gym.drafts[r.Row]; if (!Core.cancel(id)) Core.save(op({ usedSwap: String(r['Used swap'] || ''), weight: String(r['Weight'] || ''), reps: String(r['Reps'] || ''), done: was, date: was ? serialIso(r['Date']) : '' }), r['Exercise']); S.gym.open = r.Row; render(); });
   }
   const openRow = () => { const g = M.g, r = g.rows.find((x) => x.Row === g.open); return { g, r, d: draft(g.X, r) }; };
@@ -329,11 +333,11 @@
     item: (d) => openSheet({ kind: 'item', f: M.rows[+d.i], x: '1' }), mult: (d) => { sheet.x = d.v; drawSheet(); },
     del: () => { const f = sheet.f, o = oldOf(f); closeSheet(); const id = Core.save({ action: 'foodDelete', old: o }, T.op.foodDelete + ': ' + o.item); toast(T.removed(o.item), () => { if (!Core.cancel(id)) Core.save({ action: 'food', date: o.date, meal: f['Meal'] || '', item: o.item, kcal: o.kcal, protein: o.protein, source: f['Source'] || '', notes: f['Notes'] || '' }, o.item); }); },
     aday: (d) => { sheet.day = d.v; drawSheet(); }, quick: (d) => { const b = sheet.g[+d.g].b[+d.b], t = performance.now(); if (tapped.id === b.id && t - tapped.t < 700) return; tapped = { id: b.id, t }; addFoods(addDay(), b.items, b.label); },
-    sess: (d) => { S.gym.session = d.v; S.gym.open = null; S.gym.how = false; put('gym-' + M.g.week, d.v); render(); }, open: (d) => { S.gym.open = +d.v; S.gym.session = M.g.s; S.gym.how = false; render(); },
-    how: () => { S.gym.how = !S.gym.how; render(); }, allw: () => { S.gym.allW = true; render(); },
+    sess: (d) => { S.gym.session = d.v; S.gym.open = null; put('gym-' + M.g.week, d.v); render(); }, open: (d) => { S.gym.open = +d.v; S.gym.session = M.g.s; render(); },
+    allw: () => { S.gym.allW = true; render(); },
     sets: (d) => { const x = openRow().d; if (d.v > 0) { x.r.push(x.r[x.r.length - 1]); x.w.push(x.w[x.w.length - 1]); } else if (x.r.length > 1) { x.r.pop(); x.w.pop(); } render(); },
     per: () => { const x = openRow().d; x.per = !x.per; x.other = null; x.w = x.r.map((_, i) => (x.per ? x.w[i] || x.w[0] : x.w[0])); render(); },
-    swap: () => { const { g, r, d } = openRow(); S.gym.drafts[r.Row] = fill(g.X, r, d.used ? '' : String(r['Swap']).trim()); render(); },
+    swap: (v) => { const { g, r, d } = openRow(); if (!!v.v === !!d.used) return; S.gym.drafts[r.Row] = fill(g.X, r, d.used ? '' : String(r['Swap']).trim()); render(); },
     hit: () => { const { g, r, d } = openRow(), A = g.X.aimsFor(r, d.used); savePlan(r, A.w, A.r, true, d.used, T.aimHit + ': ' + d.name); next(g, r); },
     save: () => { const { g, r, d } = openRow(), v = values(d); if (!v.w && !v.r) return; savePlan(r, v.w, v.r, true, d.used, T.saved + ': ' + d.name); next(g, r); },
     clear: () => { const { g, r } = openRow(); savePlan(r, '', '', false, '', T.removed(r['Exercise'])); S.gym.open = r.Row; S.gym.session = g.s; render(); },
