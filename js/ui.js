@@ -1,6 +1,6 @@
 /* The screens. Everything is drawn from Core.view(), and every tap goes through ACT. */
 (function () {
-  const VERSION = '1.0.3', $ = (s, r) => (r || document).querySelector(s), C = Calc;
+  const VERSION = '1.1', $ = (s, r) => (r || document).querySelector(s), C = Calc;
   const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }, put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   let lang = get('lang', /^tr/i.test(navigator.language) ? 'tr' : 'en'), T = TEXT[lang];
   const S = { tab: 'today', food: null, gym: { week: null, session: null, open: null, drafts: {}, how: false, allW: false }, prog: { seg: 'recent', week: null, month: null, full: false, days: false, res: false, lifts: false }, weigh: '', scroll: {} };
@@ -244,7 +244,39 @@
   function closeSheet() { const e = $('#sheet'); if (!sheet) return; sheet = null; if (document.activeElement) document.activeElement.blur(); e.classList.remove('up'); setTimeout(() => { if (!sheet) e.hidden = true; }, 240); chrome(); }
   const addDay = () => (sheet.day === 'y' ? C.addDays(C.today(), -1) : sheet.day === 'o' ? sheet.other : C.today());
   function groups() { const g = []; M.v.quick.forEach((q) => { const name = q['Group'] || ''; let x = g.find((y) => y.name === name); if (!x) g.push((x = { name, b: [] })); let b = x.b.find((y) => y.id === q['Button']); if (!b) x.b.push((b = { id: q['Button'], label: String((lang === 'tr' && q['Button TR']) || q['Button']).replace(/ (ml|g)$/, '\u00a0$1'), unit: q['Unit'], items: [], k: 0, p: 0 })); b.items.push(q); b.k += C.num(q['Calories']) || 0; b.p += C.num(q['Protein (g)']) || 0; }); return g; }
+  // Pull the panel down to close it: from the handle at any time, or from anywhere once it is scrolled to the top.
+  let pull = null;
+  document.addEventListener('touchstart', (e) => {
+    const box = $('#sheet .box'); pull = null;
+    if (!sheet || e.touches.length !== 1 || !box.contains(e.target)) return;
+    const grab = !!e.target.closest('.grab'); if (!grab && (box.scrollTop > 0 || e.target.closest('input,select'))) return;
+    pull = { box, grab, on: false, x: e.touches[0].clientX, y: e.touches[0].clientY, dy: 0, v: 0, t: e.timeStamp };
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    const p = pull; if (!p) return;
+    const y = e.touches[0].clientY, dy = y - p.y;
+    if (!p.on) {
+      if (Math.abs(dy) < 6 && !p.grab) return;
+      if (!p.grab && (dy < 0 || p.box.scrollTop > 0 || Math.abs(e.touches[0].clientX - p.x) > dy)) { pull = null; return; }
+      if (p.grab && Math.abs(dy) < 4) return;
+      p.on = true; p.box.style.transition = 'none'; if (document.activeElement) document.activeElement.blur();
+    }
+    if (e.cancelable) e.preventDefault();
+    const d = Math.max(0, dy), dt = Math.max(1, e.timeStamp - p.t); p.v = (d - p.dy) / dt; p.dy = d; p.t = e.timeStamp;
+    p.box.style.transform = `translateY(${d}px)`;
+  }, { passive: false });
+  const letGo = (e) => {
+    const p = pull; pull = null; if (!p) return;
+    if (p.on) {
+      if (e.cancelable) e.preventDefault(); // a pull is not a tap
+      void p.box.offsetWidth; p.box.style.transition = ''; p.box.style.transform = '';
+      if (e.type === 'touchend' && (p.dy > 110 || (p.dy > 24 && p.v > .5 && e.timeStamp - p.t < 120))) { closeSheet(); return; }
+    }
+    if (p.redraw && sheet) drawSheet();
+  };
+  document.addEventListener('touchend', letGo, { passive: false }); document.addEventListener('touchcancel', letGo);
   function drawSheet() {
+    if (pull) { pull.redraw = true; return; } // not under a moving finger
     const s = sheet; let h = ''; const keep = $('#sheet .box').scrollTop;
     if (s.kind === 'add') {
       const d = addDay(), day = M.day(d); s.g = groups();
