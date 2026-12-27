@@ -1,6 +1,6 @@
 /* The screens. Everything is drawn from Core.view(), and every tap goes through ACT. */
 (function () {
-  const VERSION = '1.4', $ = (s, r) => (r || document).querySelector(s), C = Calc;
+  const VERSION = '1.4.1', $ = (s, r) => (r || document).querySelector(s), C = Calc;
   const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }, put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   let lang = get('lang', /^tr/i.test(navigator.language) ? 'tr' : 'en'), T = TEXT[lang];
   const S = { tab: 'today', food: null, gym: { week: null, session: null, open: null, drafts: {}, allW: false }, prog: { seg: 'recent', week: null, month: null, full: false, days: false, res: false, lifts: false }, weigh: '', scroll: {} };
@@ -9,13 +9,14 @@
   /* ---------- Small helpers ---------- */
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const loc = () => (lang === 'tr' ? 'tr-TR' : 'en-GB');
-  const n = (v, d) => (v == null || isNaN(v) ? '–' : new Intl.NumberFormat(loc(), { minimumFractionDigits: 0, maximumFractionDigits: d || 0 }).format(Math.abs(v) < 0.5 / Math.pow(10, d || 0) ? 0 : v).replace('-', '−'));
-  const n2 = (v, d) => new Intl.NumberFormat(loc(), { minimumFractionDigits: d, maximumFractionDigits: d }).format(v).replace('-', '−');
+  const made = {}, keepF = (K, o) => { const k = lang + JSON.stringify(o); return made[k] || (made[k] = new K(loc(), o)); }; // number and date writers, made once
+  const n = (v, d) => (v == null || isNaN(v) ? '–' : keepF(Intl.NumberFormat, { minimumFractionDigits: 0, maximumFractionDigits: d || 0 }).format(Math.abs(v) < 0.5 / Math.pow(10, d || 0) ? 0 : v).replace('-', '−'));
+  const n2 = (v, d) => keepF(Intl.NumberFormat, { minimumFractionDigits: d, maximumFractionDigits: d }).format(v).replace('-', '−');
   const sign = (v, d) => (v > 0 ? '+' : '') + n(v, d);
-  const date = (s, o) => new Intl.DateTimeFormat(loc(), Object.assign({ timeZone: 'UTC' }, o)).format(C.utc(s));
+  const date = (s, o) => keepF(Intl.DateTimeFormat, Object.assign({ timeZone: 'UTC' }, o)).format(C.utc(s));
   const long = (s) => date(s, { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', ''), short = (s) => date(s, { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', ''), dm = (s) => date(s, { day: 'numeric', month: 'short' });
   const span = (a, b) => (a.slice(0, 7) === b.slice(0, 7) ? date(a, { day: 'numeric' }) : dm(a)) + ' – ' + dm(b);
-  const stamp = (ms) => { const d = new Date(ms), t = new Intl.DateTimeFormat(loc(), { hour: '2-digit', minute: '2-digit' }).format(d); return d.toDateString() === new Date().toDateString() ? t : new Intl.DateTimeFormat(loc(), { day: 'numeric', month: 'short' }).format(d) + ' ' + t; };
+  const stamp = (ms) => { const d = new Date(ms), t = keepF(Intl.DateTimeFormat, { hour: '2-digit', minute: '2-digit' }).format(d); return d.toDateString() === new Date().toDateString() ? t : keepF(Intl.DateTimeFormat, { day: 'numeric', month: 'short' }).format(d) + ' ' + t; };
   const errText = (e) => (/^Too many/.test(e) ? T.tooMany : T.err[e] || e);
   const btn = (a, label, cls, data) => `<button type="button" class="${cls || ''}" data-a="${a}"${data || ''}>${label}</button>`;
   const at = (o) => Object.keys(o).map((k) => ` data-${k}="${esc(o[k])}"`).join('');
@@ -113,14 +114,16 @@
   const touched = () => Object.fromEntries(Object.entries(S.gym.drafts).filter(([, d]) => d.at));
   function keepDraft(d) { if (d) d.at = Date.now(); const t = touched(); put('gym-draft', Object.keys(t).length ? JSON.stringify(t) : ''); }
   function loadDrafts() { try { const t = JSON.parse(get('gym-draft', '') || '{}'); Object.keys(t).forEach((k) => { const r = M.v.plan.find((x) => x.Row === +k); if (Date.now() - t[k].at < 432e5 && r && r['Exercise'] === t[k].ex) S.gym.drafts[k] = t[k]; }); } catch (e) {} }
+  const sigOf = (r) => ['Exercise', 'Used swap', 'Weight', 'Reps', 'Done', 'Aim weight', 'Aim reps', 'Swap aim weight', 'Swap aim reps'].map((k) => r[k]).join('|');
   function draft(X, r) {
-    const D = S.gym.drafts; if (!S.gym.loaded) { S.gym.loaded = true; loadDrafts(); } if (D[r.Row]) return D[r.Row];
+    const D = S.gym.drafts; if (!S.gym.loaded) { S.gym.loaded = true; loadDrafts(); }
+    const have = D[r.Row]; if (have && (have.sig === sigOf(r) || (have.at && !X.isDone(r)))) return have; // follows the sheet when the row changes there, but never over numbers he has typed
     return (D[r.Row] = fill(X, r, String(r['Used swap'] || '').trim()));
   }
   function fill(X, r, used) {
     const done = X.isDone(r) && used === String(r['Used swap'] || '').trim(), name = used || r['Exercise'], kind = X.kindOf(r, used), A = X.aimsFor(r, used), last = X.lastTime(r, name);
     const src = done ? { w: String(r['Weight'] || ''), r: String(r['Reps'] || '') } : A.w || A.r ? { w: A.w, r: A.r } : last ? { w: last.w, r: last.rp } : { w: '', r: '' };
-    const m = (re, s, d) => (re.exec(s) || [])[1] || d, d = { used, kind, name, ex: r['Exercise'] };
+    const m = (re, s, d) => (re.exec(s) || [])[1] || d, d = { used, kind, name, ex: r['Exercise'], sig: sigOf(r) };
     if (kind === 'bike') { d.row = /rowing/i.test(name); d.a = m(/(?:lever|damper)\s*(\d+)/i, src.w, d.row ? '4' : '3'); const p = m(/(\d+)(?:\s*[–-]\s*\d+)?\s*rpm/i, src.w, ''); d.b = p ? String(Math.min(110, Math.max(50, Math.floor(p / 10) * 10))) : ''; }
     if (kind === 'walk') { d.a = String(+m(/([\d.]+)\s*km/i, src.w, '5')); d.b = m(/(\d+)\s*%/, src.w, '10'); }
     if (kind === 'circuit') d.a = m(/(\d+)/, src.w, '3');
@@ -433,6 +436,7 @@
     else if (w.startsWith && w.startsWith('pass:')) setup(w.slice(5));
     else if (Core.ready()) { chrome(); if (S.tab === 'settings') render(); }
   });
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // ask the phone not to clear saves that wait
   document.documentElement.lang = lang;
   if (!Core.linked()) setup(); else { $('#app').hidden = false; if (Core.ready()) render(); else chrome(); Core.refresh(); }
   addEventListener('offline', () => { if (Core.linked()) chrome(); }); addEventListener('online', () => { if (Core.linked()) chrome(); });
