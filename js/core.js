@@ -1,158 +1,84 @@
-/* The app's engine: talks to the script in the Google Sheet, holds the data, and redraws the page. */
+/* Talks to the script in the Google Sheet. Saves wait here when there is no signal. */
 (function () {
-  const KEY = 'fitness-link', CACHE = 'fitness-data';
-  const load = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
-  const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
-  const T = (en, tr) => (document.documentElement.lang === 'tr' ? tr : en);
-  let link = load(KEY);
-
-  /* ---------- Requests ---------- */
-  const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  async function send(to, body) {
-    const stop = new AbortController(), t = setTimeout(() => stop.abort(), 30000);
-    try {
-      const r = await fetch(to.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ passcode: to.code }, body)), signal: stop.signal, credentials: 'omit' });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return await r.json();
-    } finally { clearTimeout(t); }
-  }
-  // A save keeps the same id when it is tried again, so the sheet never gets it twice.
-  async function ask(body, to) {
-    const req = body.action === 'read' ? body : Object.assign({ id: newId() }, body);
-    let last;
-    for (let i = 0; i < 3; i++) {
-      let a = null;
-      try { a = await send(to || link, req); } catch (e) { last = e; await wait(600 * (i + 1)); continue; }
-      if (a && a.ok) return a;
-      const err = new Error((a && a.error) || 'No answer'); err.fromSheet = true; throw err;
-    }
-    const err = new Error(T('No connection to the sheet. Check your internet and try again.', 'Tabloya bağlanılamadı. İnternetini kontrol edip tekrar dene.')); err.cause = last; throw err;
-  }
-  window.api = { save: (body) => ask(body) };
-
-  /* ---------- Data ---------- */
+  const NEEDS = 3; // the oldest script version this app works with
   const COLS = {
     daily: ['Date', 'Day type', 'Calories', 'Protein (g)', 'Target kcal', 'Left (kcal)', 'Steps', 'Steps kcal', 'Net kcal', 'Weight (kg)', 'Notes', 'Workout (min)', 'Cardio kcal'],
     food: ['Date', 'Meal', 'Item', 'Calories', 'Protein (g)', 'Source', 'Notes'],
     workouts: ['Date', 'Type', 'Duration (min)', 'What I did', 'Notes', 'Weights kcal'],
     targets: ['Setting', 'Value', 'Notes'],
     plan: ['Week', 'Session', '#', 'Exercise', 'Target', 'Used swap', 'Swap', 'Weight', 'Reps', 'Done', 'Date', 'Notes', 'Aim weight', 'Aim reps', 'Swap aim weight', 'Swap aim reps'],
-    reports: ['Period', 'Type', 'Start kg', 'End kg', 'Verdict', 'Went well', 'To fix', 'Focus']
+    reports: ['Period', 'Type', 'Start kg', 'End kg', 'Verdict', 'Went well', 'To fix', 'Focus'],
+    quick: ['Group', 'Button', 'Button TR', 'Meal', 'Item', 'Calories', 'Protein (g)', 'Source', 'Notes', 'Unit']
   };
-  const raw = {}, calcs = {}, draws = {};
-  let status = 'loading', memo = {}, ready = false;
-  window.CFG = { base: null, goalKg: null };
+  const mem = {};
+  const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return k in mem ? mem[k] : d; } };
+  const store = (k, v) => { mem[k] = v; try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const shape = (d) => { const o = {}; Object.keys(COLS).forEach((k) => { o[k] = (d[k] || []).map((r) => { const x = { Row: r[0] }; COLS[k].forEach((c, i) => { const v = r[i + 1]; x[c] = v === '' || v === undefined ? null : v; }); return x; }).filter((x) => k !== 'plan' || x['Exercise'] != null); }); return o; };
+  const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
 
-  function take(data) {
-    const changed = new Set();
-    Object.keys(COLS).forEach((k) => {
-      const rows = (data[k] || []).map((r) => { const o = { Row: r[0] }; COLS[k].forEach((c, i) => { const v = r[i + 1]; o[c] = v === '' || v === undefined ? null : v; }); return o; })
-        .filter((o) => k !== 'plan' || o['Exercise'] != null);
-      const s = JSON.stringify(rows);
-      if (!raw[k] || raw[k].s !== s) { raw[k] = { s, rows }; changed.add(k); }
-    });
-    const val = (re) => { const r = raw.targets.rows.find((x) => re.test(String(x['Setting'] || ''))); const n = r ? parseFloat(String(r['Value']).replace(/,/g, '')) : NaN; return isNaN(n) ? null : n; };
-    // The Free day target is maintenance at 8,000 steps, so the desk-day burn is that minus 320 kcal of steps.
-    const free = val(/^free day target/i);
-    CFG.base = free == null ? null : free - 320;
-    CFG.goalKg = val(/^goal weight/i);
-    memo = {};
-    return changed;
+  let link = load('fitness-link', null), cache = load('fitness-data', null), queue = load('fitness-queue', []);
+  let base = cache && cache.data ? shape(cache.data) : null, busy = false, again = false, net = 'idle', timer = null;
+  const listeners = [];
+  const tell = (what) => listeners.forEach((f) => f(what));
+  const keep = () => store('fitness-queue', queue);
+
+  async function post(to, body) {
+    const stop = new AbortController(), t = setTimeout(() => stop.abort(), 30000);
+    try {
+      const r = await fetch(to.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ passcode: to.code }, body)), signal: stop.signal, credentials: 'omit', redirect: 'follow' });
+      return await r.json(); // an error page is not JSON, so it counts as "no connection"
+    } finally { clearTimeout(t); }
   }
 
-  window.dash = {
-    colors: ['var(--series)'],
-    data(id) {
-      if (memo[id]) return memo[id];
-      let out;
-      if (COLS[id]) out = raw[id] ? { status: 'ok', data: raw[id].rows } : { status, data: [] };
-      else if (calcs[id]) {
-        const ins = calcs[id].inputs.map((i) => dash.data(i)), bad = ins.find((i) => i.status !== 'ok');
-        if (bad) out = { status: bad.status, data: null };
-        else { try { out = { status: 'ok', data: calcs[id].fn(...ins.map((i) => i.data)) }; } catch (e) { console.error(id, e); out = { status: 'error', data: null }; } }
-      } else out = { status: 'missing', data: null };
-      return (memo[id] = out);
-    },
-    calc(id, def) { calcs[id] = def; },
-    draw(name, fn) { if (fn) draws[name] = fn; if (ready) paint(name); },
-    refresh() { clearTimeout(dash.t); dash.t = setTimeout(() => refresh(true), 50); }
-  };
-  function paint(name) {
-    document.querySelectorAll('[data-draw="' + name + '"]').forEach((el) => { try { draws[name](el); } catch (e) { console.error(name, e); } });
-  }
-  function paintAll(skipGym) { Object.keys(draws).forEach((n) => { if (!(skipGym && n === 'gym-rows')) paint(n); }); }
-
-  /* ---------- Loading ---------- */
-  let busy = null, again = false, shownDay = null;
-  const day = () => new Date().toDateString();
-  function note(text, bad) { const n = document.getElementById('app-sync'); if (n) { n.textContent = text; n.classList.toggle('bad', !!bad); } }
-  const clock = (ms) => { const d = new Date(ms), two = (x) => String(x).padStart(2, '0'); return (d.toDateString() === day() ? '' : d.getDate() + '/' + (d.getMonth() + 1) + ' ') + two(d.getHours()) + ':' + two(d.getMinutes()); };
-  function refresh(force) {
+  // One worker: first send everything that waits, in order, then read the sheet again.
+  async function work() {
+    if (busy) { again = true; return; }
     if (!link) return;
-    if (busy) { again = again || force; return busy; }
-    note(T('Updating…', 'Güncelleniyor…'));
-    busy = (async () => {
-      try {
-        const a = await ask({ action: 'read' });
-        const changed = take(a.data), at = Date.now();
-        status = 'ok'; store(CACHE, { at, data: a.data });
-        const newDay = shownDay !== day(); shownDay = day();
-        // Leave the gym cards alone when nothing in the plan changed, so half-typed sets are kept.
-        if (changed.size || force || newDay) paintAll(!force && !newDay && !changed.has('plan'));
-        note(T('Updated ', 'Güncellendi ') + clock(at));
-      } catch (e) {
-        if (e.fromSheet && /passcode/i.test(e.message)) { setup(e.message); return; }
-        const c = load(CACHE);
-        if (!raw.daily) { status = 'error'; memo = {}; paintAll(); }
-        note(c ? T('Not updated. Showing ', 'Güncellenemedi. Gösterilen: ') + clock(c.at) : e.message, true);
-      }
-    })().finally(() => { busy = null; if (again) { again = false; refresh(true); } });
-    return busy;
+    busy = true; net = 'busy'; tell('net');
+    try {
+      do {
+        again = false;
+        for (let op; (op = queue.find((o) => !o.sent && !o.failed));) {
+          op.sending = true;
+          const body = Object.assign({}, op); ['sending', 'sent', 'failed', 'label', 'tries'].forEach((k) => delete body[k]);
+          let a; try { a = await post(link, body); } finally { op.sending = false; }
+          if (a.ok) op.sent = true;
+          else if (/passcode/i.test(a.error || '')) { const e = new Error(a.error); e.pass = true; throw e; }
+          else { op.tries = (op.tries || 0) + 1; if (a.refused || op.tries >= 4) op.failed = a.error || '?'; else { keep(); throw new Error(a.error); } }
+          keep(); tell('queue');
+        }
+        const sent = queue.filter((o) => o.sent).map((o) => o.id);
+        const a = await post(link, { action: 'read' });
+        if (!a.ok) { const e = new Error(a.error); e.pass = /passcode/i.test(a.error || ''); throw e; }
+        const next = JSON.stringify(a.data), changed = !cache || JSON.stringify(cache.data) !== next;
+        cache = { at: Date.now(), data: a.data }; store('fitness-data', cache); base = shape(a.data);
+        queue = queue.filter((o) => !sent.includes(o.id)); keep();
+        net = 'ok'; tell(changed || sent.length ? 'data' : 'net');
+      } while (again);
+    } catch (e) { net = 'off'; if (e.pass) { net = 'pass'; tell('pass:' + e.message); } else tell('net'); }
+    busy = false;
+    clearTimeout(timer); if (queue.some((o) => !o.sent && !o.failed) && net !== 'pass') timer = setTimeout(work, 20000);
   }
-  window.refreshApp = refresh;
 
-  /* ---------- First-time setup ---------- */
-  const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-  function setup(message) {
-    const s = document.getElementById('app-setup'), f = document.getElementById('app-form'), err = document.getElementById('app-err');
-    s.hidden = false; document.getElementById('dash-root').hidden = true;
-    document.getElementById('app-a2hs').hidden = standalone() || !/iPhone|iPad/.test(navigator.userAgent);
-    document.getElementById('app-cancel').hidden = !link || !!message;
-    if (link) f.elements.url.value = link.url;
-    err.textContent = message ? T(message + '.', message + '.') : '';
-  }
-  function open() {
-    document.getElementById('app-setup').hidden = true; document.getElementById('dash-root').hidden = false;
-    paintAll();
-  }
-  window.addEventListener('DOMContentLoaded', () => {
-    ready = true; shownDay = day();
-    const f = document.getElementById('app-form'), err = document.getElementById('app-err'), go = document.getElementById('app-go');
-    f.addEventListener('submit', async (e) => {
-      e.preventDefault(); err.textContent = '';
-      const url = f.elements.url.value.trim(), code = f.elements.code.value.trim();
-      if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) { err.textContent = T('That link does not look right. It starts with https://script.google.com and ends with /exec.', 'Link doğru görünmüyor. https://script.google.com ile başlayıp /exec ile bitmeli.'); return; }
-      if (!code) { err.textContent = T('Type your passcode.', 'Şifreni yaz.'); return; }
-      go.disabled = true; go.textContent = T('Connecting…', 'Bağlanıyor…');
-      try {
-        const to = { url, code }, a = await ask({ action: 'read' }, to);
-        link = to; store(KEY, link); take(a.data); status = 'ok'; store(CACHE, { at: Date.now(), data: a.data });
-        f.elements.code.value = ''; open(); note(T('Updated ', 'Güncellendi ') + clock(Date.now()));
-      } catch (x) { err.textContent = x.message; }
-      finally { go.disabled = false; go.textContent = T('Connect', 'Bağlan'); }
-    });
-    document.getElementById('app-gear').addEventListener('click', () => setup());
-    document.getElementById('app-cancel').addEventListener('click', open);
-    document.getElementById('app-sync').addEventListener('click', () => refresh());
-    if (!link) { setup(); }
-    else {
-      const c = load(CACHE);
-      if (c && c.data) { take(c.data); status = 'ok'; }
-      open(); refresh();
+  window.Core = {
+    on: (f) => listeners.push(f), refresh: work,
+    linked: () => !!link, link: () => link, ready: () => !!base, at: () => (cache ? cache.at : null), state: () => net,
+    view: () => Calc.overlay(base, queue.filter((o) => !o.failed)),
+    waiting: () => queue.filter((o) => !o.sent && !o.failed), failed: () => queue.filter((o) => o.failed),
+    save(op, label) { const o = Object.assign({ id: uid(), label }, op); queue.push(o); keep(); tell('data'); work(); return o.id; },
+    // Takes back a save that has not left the phone yet. Returns false if it has.
+    cancel(id) { const o = queue.find((x) => x.id === id); if (!o || o.sent || o.sending) return false; queue = queue.filter((x) => x !== o); keep(); tell('data'); return true; },
+    retry(id) { const o = queue.find((x) => x.id === id); if (o) { delete o.failed; o.tries = 0; keep(); tell('data'); work(); } },
+    discard(id) { queue = queue.filter((x) => x.id !== id); keep(); tell('data'); },
+    async connect(url, code) {
+      const to = { url, code }; let a;
+      try { a = await post(to, { action: 'read' }); } catch (e) { const x = new Error('net'); x.net = true; throw x; }
+      if (!a.ok) throw new Error(a.error);
+      if (!(a.version >= NEEDS)) throw new Error('old');
+      if (link && link.url !== url) queue = []; keep(); // never send one sheet's saves to another
+      link = to; store('fitness-link', link); cache = { at: Date.now(), data: a.data }; store('fitness-data', cache); base = shape(a.data); net = 'ok'; tell('data');
     }
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && link && document.getElementById('app-setup').hidden) refresh(); });
-    let w = innerWidth; addEventListener('resize', () => { if (innerWidth !== w) { w = innerWidth; paintAll(true); } });
-  });
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  };
+  addEventListener('online', work);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { tell('wake'); work(); } });
 })();

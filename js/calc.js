@@ -1,109 +1,109 @@
-window.ft = {
-  num(v) {
-    if (v == null || v === '') return null;
-    if (typeof v === 'number') return v;
-    if (typeof v === 'boolean') return null;
-    if (typeof v === 'object') { if ('number' in v) return v.number; if ('value' in v) return ft.num(v.value); return null; }
-    const n = parseFloat(String(v).replace(/,/g, ''));
-    return isNaN(n) ? null : n;
-  },
-  day(v) {
-    if (v == null || v === '') return null;
-    if (typeof v === 'number') { return v > 20000 && v < 90000 ? new Date(Date.UTC(1899, 11, 30) + v * 864e5).toISOString().slice(0, 10) : null; }
-    if (typeof v === 'object') { if (v.date) return String(v.date).slice(0, 10); if (v.dateTime) return String(v.dateTime).slice(0, 10); if ('value' in v) return ft.day(v.value); return null; }
-    const s = String(v).trim();
-    let m = s.match(/^(\d{4}-\d{2}-\d{2})/); if (m) return m[1];
-    m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); if (m) return m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
-    return null;
-  },
-  text(v) { if (v == null) return ''; if (typeof v === 'object') { if ('shown' in v) return String(v.shown); if ('value' in v) return ft.text(v.value); if (v.date) return v.date; return ''; } return String(v); },
-  today() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); },
-  addDays(s, n) { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); },
-  fmtDay(s) { return d3.utcFormat('%a %-d %b')(new Date(s + 'T00:00:00Z')); },
-  int: d3.format(',.0f')
-};
+/* All the numbers. Nothing here touches the screen, so it can be tested on its own. */
+(function (root) {
+const num = (v) => { if (v == null || v === '') return null; const n = typeof v === 'number' ? v : parseFloat(String(v).replace(/,/g, '')); return isNaN(n) ? null : n; };
+const iso = (v) => (v == null ? '' : String(v).trim().slice(0, 10));
+const utc = (s) => new Date(s + 'T00:00:00Z');
+const addDays = (s, n) => { const d = utc(s); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const monday = (s) => addDays(s, -((utc(s).getUTCDay() + 6) % 7));
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const sum = (a, k) => a.reduce((s, x) => s + (x[k] || 0), 0);
+const mean = (a, k) => (a.length ? sum(a, k) / a.length : null);
+const DAY_TYPES = ['Gym', 'Normal', 'Light', 'Free'];
 
-dash.calc('days', {
-  title: 'Days', inputs: ['daily', 'workouts'],
-  // Weights kcal (Workouts column F) counts in the deficit; +200 on the target deficit those days, because the Gym food target already includes 200 for lifting.
-  fn: (daily, workouts) => { const wk = {}; (workouts || []).forEach((w) => { const d = ft.day(w['Date']); const k = ft.num(w['Weights kcal']); if (d && k > 0) wk[d] = (wk[d] || 0) + k; }); return daily.map((r) => ({
-    date: ft.day(r['Date']), dayType: ft.text(r['Day type']) || 'Normal',
-    calories: ft.num(r['Calories']), protein: ft.num(r['Protein (g)']), target: ft.num(r['Target kcal']), left: ft.num(r['Left (kcal)']),
-    steps: ft.num(r['Steps']), stepsKcal: ft.num(r['Steps kcal']), net: ft.num(r['Net kcal']), weight: ft.num(r['Weight (kg)']), workout: ft.num(r['Workout (min)']), cardio: ft.num(r['Cardio kcal']), weights: wk[ft.day(r['Date'])] || 0
-  })).filter((r) => r.date).map((r) => Object.assign(r, { deficit: r.calories > 0 ? CFG.base + (r.stepsKcal || 0) + (r.cardio || 0) + r.weights - r.calories : null, tdef: r.target ? CFG.base + 320 - r.target + (r.weights > 0 && r.dayType === 'Gym' ? 150 : 0) : 0, sbonus: Math.max(0, Math.round((r.stepsKcal || 0) - 320)), cbonus: Math.round(r.cardio || 0), bonus: Math.max(0, Math.round((r.stepsKcal || 0) - 320)) + Math.round(r.cardio || 0) })).map((r) => Object.assign(r, { earned: r.target != null ? r.target + r.bonus : null })); }
-});
+function targets(rows) {
+  const get = (re) => { const r = rows.find((x) => re.test(String(x['Setting'] || '').trim())); return r ? num(r['Value']) : null; };
+  const free = get(/^free day target/i);
+  return { Gym: get(/^gym day target/i), Normal: get(/^normal day target/i), Light: get(/^light day target/i), Free: free,
+    protein: get(/^protein target/i), perK: get(/^steps kcal per/i) || 40, goalKg: get(/^goal weight/i), stepGoal: 8000,
+    // The Free day target is maintenance at 8,000 steps, so the desk-day burn is that minus 320 kcal of steps.
+    base: free == null ? null : free - 320 };
+}
 
-dash.calc('latest', {
-  title: 'Latest logged day', inputs: ['days'],
-  fn: (days) => { const t = ft.today(); const now = days.find((d) => d.date === t); if (now) return [now]; const logged = days.filter((d) => d.date <= t && d.calories > 0); return logged.length ? [logged[logged.length - 1]] : []; }
-});
+// One row per day, worked out from the food log itself so a new food counts at once.
+function days(view, T) {
+  const food = {}, lift = {};
+  view.food.forEach((f) => { const d = iso(f['Date']); if (!d) return; const o = (food[d] = food[d] || { k: 0, p: 0 }); o.k += num(f['Calories']) || 0; o.p += num(f['Protein (g)']) || 0; });
+  view.workouts.forEach((w) => { const d = iso(w['Date']), k = num(w['Weights kcal']); if (d && k > 0) lift[d] = (lift[d] || 0) + k; });
+  return view.daily.filter((r) => iso(r['Date'])).map((r) => {
+    const date = iso(r['Date']), type = DAY_TYPES.includes(r['Day type']) ? r['Day type'] : 'Normal', f = food[date];
+    const steps = num(r['Steps']), stepsKcal = steps == null ? 0 : Math.round(steps * T.perK / 1000);
+    const cardio = num(r['Cardio kcal']) || 0, weights = lift[date] || 0, target = T[type], calories = f ? f.k : null;
+    const stepBonus = Math.max(0, stepsKcal - 320), bonus = stepBonus + Math.round(cardio), logged = calories > 0;
+    return { date, type, logged, calories: calories || 0, protein: f ? f.p : 0, steps, stepsKcal, cardio, weights, target, stepBonus, bonus,
+      earned: target == null ? null : target + bonus, weight: num(r['Weight (kg)']),
+      deficit: logged ? T.base + stepsKcal + cardio + weights - calories : null,
+      targetDeficit: target ? T.base + 320 - target + (weights > 0 && type === 'Gym' ? 150 : 0) : 0 };
+  });
+}
 
-dash.calc('goals', {
-  title: 'Goals', inputs: ['targets'],
-  fn: (targets) => { const get = (name) => { const r = targets.find((x) => ft.text(x['Setting']).trim() === name); return r ? ft.num(r['Value']) : null; }; return [{ protein: get('Protein target (g)'), maintenance: get('Maintenance (kcal)') }]; }
-});
+function thisWeek(ds, t) {
+  const mon = monday(t), sun = addDays(mon, 6), ate = ds.filter((d) => d.date >= mon && d.date <= t && d.logged);
+  const deficit = Math.round(sum(ate, 'deficit')), soFar = Math.round(sum(ate, 'targetDeficit'));
+  return { start: mon, days: ate.length, deficit, target: Math.round(sum(ds.filter((d) => d.date >= mon && d.date <= sun), 'targetDeficit')), bank: deficit - soFar, fatKg: deficit / 7700 };
+}
 
-dash.calc('week', {
-  title: 'Last 7 days', inputs: ['days', 'workouts'],
-  fn: (days, workouts) => {
-    const t = ft.today(); const start = ft.addDays(t, -6);
-    const inWin = days.filter((d) => d.date >= start && d.date <= t);
-    const ate = inWin.filter((d) => d.calories > 0); const walked = inWin.filter((d) => d.steps > 0);
-    const avg = (a, k) => (a.length ? Math.round(d3.mean(a, (x) => x[k])) : null);
-    const wo = workouts.filter((w) => { const d = ft.day(w['Date']); return d && d >= start && d <= t; }).length;
-    const defSum = ate.length ? Math.round(d3.sum(ate, (x) => x.deficit)) : null;
-    const tgtSum = ate.length ? Math.round(d3.sum(ate, (x) => x.tdef)) : null;
-    return [{ avgCalories: avg(ate, 'calories'), avgProtein: avg(ate, 'protein'), avgSteps: avg(walked, 'steps'), workouts: wo, daysLogged: ate.length, deficitSum: defSum, fatKg: defSum == null ? null : defSum / 7700, targetSum: tgtSum }];
-  }
-});
+function last7(ds, workouts, t) {
+  const start = addDays(t, -6), w = ds.filter((d) => d.date >= start && d.date <= t), ate = w.filter((d) => d.logged), walked = w.filter((d) => d.steps > 0);
+  const deficit = Math.round(sum(ate, 'deficit'));
+  return { days: ate.length, deficit, fatKg: deficit / 7700, calories: mean(ate, 'calories'), protein: mean(ate, 'protein'), steps: mean(walked, 'steps'),
+    workouts: workouts.filter((x) => { const d = iso(x['Date']); return d >= start && d <= t; }).length };
+}
 
-dash.calc('thisweek', {
-  title: 'This week (Mon–Sun)', inputs: ['days'],
-  fn: (days) => {
-    const t = ft.today(); const d = new Date(t + 'T00:00:00Z'); const mon = ft.addDays(t, -((d.getUTCDay() + 6) % 7));
-    const ate = days.filter((x) => x.date >= mon && x.date <= t && x.calories > 0);
-    const defSum = Math.round(d3.sum(ate, (x) => x.deficit));
-    const sun = ft.addDays(mon, 6);
-    const tgtSum = Math.round(d3.sum(days.filter((x) => x.date >= mon && x.date <= sun), (x) => x.tdef));
-    const loggedTgt = Math.round(d3.sum(ate, (x) => x.tdef));
-    return [{ weekStart: mon, daysLogged: ate.length, deficitSum: defSum, targetSum: tgtSum, loggedTarget: loggedTgt, bank: defSum - loggedTgt, fatKg: defSum / 7700 }];
-  }
-});
+// Weight trend (skipping the first weigh-in, which is mostly water) against what was eaten.
+function realNumbers(ds, T, t) {
+  const w = ds.filter((d) => d.weight != null && d.date <= t), use = w.slice(1), out = { ready: false, used: use.length };
+  if (use.length < 3) return out;
+  const t0 = utc(use[0].date), xs = use.map((d) => (utc(d.date) - t0) / 864e5), ys = use.map((d) => d.weight), n = xs.length;
+  const mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
+  const slope = xs.reduce((s, x, i) => s + (x - mx) * (ys[i] - my), 0) / xs.reduce((s, x) => s + (x - mx) * (x - mx), 0);
+  const end = use[n - 1].date, ate = ds.filter((d) => d.date >= use[0].date && d.date < end && d.logged);
+  if (!ate.length) return out;
+  const model = ate.reduce((s, d) => s + T.base + d.stepsKcal + d.cardio + d.weights, 0) / ate.length, real = mean(ate, 'calories') - slope * 7700;
+  const rate = -slope * 7, now = my + slope * (xs[n - 1] - mx); let weeks = null, eta = null;
+  if (rate > 0.05 && T.goalKg && now > T.goalKg) { weeks = (now - T.goalKg) / rate; eta = addDays(end, Math.round(weeks * 7)); }
+  return Object.assign(out, { ready: true, days: ate.length, model: Math.round(model), real: Math.round(real), diff: Math.round(real - model), rate, now, weeks: weeks == null ? null : Math.round(weeks), eta });
+}
 
-dash.calc('calib', {
-  title: 'True maintenance and goal projection',
-  inputs: ['days'],
-  fn: (days) => {
-    const t = ft.today();
-    const w = days.filter((d) => d.weight != null && d.date <= t);
-    const use = w.slice(1);
-    const out = { weighIns: w.length, used: use.length, ready: false };
-    if (use.length < 3) return [out];
-    const t0 = Date.parse(use[0].date + 'T00:00:00Z');
-    const xs = use.map((d) => (Date.parse(d.date + 'T00:00:00Z') - t0) / 864e5), ys = use.map((d) => d.weight);
-    const mx = d3.mean(xs), my = d3.mean(ys);
-    const slope = d3.sum(xs.map((x, i) => (x - mx) * (ys[i] - my))) / d3.sum(xs.map((x) => (x - mx) * (x - mx)));
-    const start = use[0].date, end = use[use.length - 1].date;
-    const ate = days.filter((d) => d.date >= start && d.date < end && d.calories > 0);
-    if (!ate.length) return [out];
-    const avgIn = d3.mean(ate, (d) => d.calories);
-    const model = d3.mean(ate, (d) => CFG.base + (d.stepsKcal || 0) + (d.cardio || 0) + (d.weights || 0));
-    const trueTdee = avgIn - slope * 7700;
-    const rateWk = -slope * 7;
-    const trendKg = my + slope * (xs[xs.length - 1] - mx);
-    let weeks = null, eta = null;
-    if (rateWk > 0.05 && CFG.goalKg && trendKg > CFG.goalKg) { weeks = (trendKg - CFG.goalKg) / rateWk; eta = ft.addDays(end, Math.round(weeks * 7)); }
-    return [Object.assign(out, { ready: true, days: ate.length, avgIntake: Math.round(avgIn), modelTdee: Math.round(model), trueTdee: Math.round(trueTdee), diff: Math.round(trueTdee - model), rateWk: Math.round(rateWk * 100) / 100, trendKg: Math.round(trendKg * 10) / 10, weeksToGoal: weeks == null ? null : Math.round(weeks), eta: eta })];
-  }
-});
+// Every Monday to Sunday week and every month with food logged.
+function periods(ds, plan) {
+  const kg = ds.filter((d) => d.weight != null), out = [], gym = {};
+  const lastBy = (lim, after) => kg.filter((x) => x.date <= lim && (!after || x.date > after)).pop() || null;
+  const firstIn = (a, b) => kg.find((x) => x.date >= a && x.date <= b) || null;
+  plan.forEach((r) => { if (/^yes$/i.test(String(r['Done'] || '').trim())) { const w = iso(r['Week']); (gym[w] = gym[w] || new Set()).add(r['Session']); } });
+  const build = (type, key, start, end, s0, lim, sessions) => {
+    const d = ds.filter((x) => x.logged && x.date >= start && x.date <= end); if (!d.length) return;
+    const e0 = s0 ? lastBy(lim, s0.date) : null, deficit = Math.round(d.reduce((s, x) => s + Math.round(x.deficit), 0)), target = Math.round(sum(d, 'targetDeficit'));
+    out.push({ type, key, start, end, days: d.length, calories: mean(d, 'calories'), earned: mean(d, 'earned'), protein: mean(d, 'protein'), proteinDays: d.filter((x) => Math.round(x.protein) >= 140).length,
+      steps: mean(d, 'steps'), stepDays: d.filter((x) => x.steps >= 8000).length, deficit, target, bank: deficit - target, fatKg: deficit / 7700,
+      startKg: s0 ? s0.weight : null, endKg: e0 ? e0.weight : null, change: s0 && e0 ? Math.round((e0.weight - s0.weight) * 10) / 10 : null, gym: sessions });
+  };
+  [...new Set(ds.filter((d) => d.logged).map((d) => monday(d.date)))].sort().forEach((w) => { const e = addDays(w, 6); build('week', w, w, e, lastBy(w) || firstIn(w, e), addDays(w, 7), gym[w] ? gym[w].size : 0); });
+  [...new Set(ds.filter((d) => d.logged).map((d) => d.date.slice(0, 7)))].sort().forEach((m) => {
+    const s = m + '-01', e = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).toISOString().slice(0, 10);
+    build('month', m, s, e, lastBy(addDays(s, 5)) || firstIn(s, e), addDays(e, 6), Object.keys(gym).filter((w) => w >= s && w <= e).reduce((n, w) => n + gym[w].size, 0));
+  });
+  return out;
+}
 
-dash.calc('foodDay', {
-  title: 'Food on the latest day', inputs: ['food', 'latest'],
-  fn: (food, latest) => { const d = latest && latest[0] ? latest[0].date : null; return d ? food.filter((r) => ft.day(r['Date']) === d) : []; }
-});
+// Changes made on the phone, laid over what the sheet last said, so the screen is right before they are sent.
+const same = (f, o) => iso(f['Date']) === o.date && String(f['Item']) === o.item && (num(f['Calories']) || 0) === (o.kcal || 0) && (num(f['Protein (g)']) || 0) === (o.protein || 0);
+function overlay(data, ops) {
+  const v = Object.assign({}, data), copy = {}, own = (k) => { if (!copy[k]) { v[k] = v[k].slice(); copy[k] = true; } return v[k]; };
+  const patch = (k, i, o) => { if (i >= 0) own(k)[i] = Object.assign({}, v[k][i], o); };
+  const day = (d) => v.daily.findIndex((r) => iso(r['Date']) === d);
+  const find = (o) => { let b = -1; v.food.forEach((f, i) => { if (same(f, o) && (b < 0 || Math.abs((f.Row || 1e6) - o.row) <= Math.abs((v.food[b].Row || 1e6) - o.row))) b = i; }); return b; };
+  ops.forEach((o) => {
+    if (o.action === 'food') own('food').push({ Row: null, op: o.id, 'Date': o.date, 'Meal': o.meal, 'Item': o.item, 'Calories': o.kcal, 'Protein (g)': o.protein, 'Source': o.source, 'Notes': o.notes });
+    else if (o.action === 'foodEdit') patch('food', find(o.old), { 'Calories': o.kcal, 'Protein (g)': o.protein });
+    else if (o.action === 'foodDelete') { const i = find(o.old); if (i >= 0) own('food').splice(i, 1); }
+    else if (o.action === 'steps') patch('daily', day(o.date), { 'Steps': o.steps });
+    else if (o.action === 'weight') patch('daily', day(o.date), { 'Weight (kg)': o.weight });
+    else if (o.action === 'dayType') patch('daily', day(o.date), { 'Day type': o.dayType });
+    else if (o.action === 'plan') patch('plan', v.plan.findIndex((r) => r.Row === o.row && r['Exercise'] === o.exercise), { 'Used swap': o.usedSwap, 'Weight': o.weight, 'Reps': o.reps, 'Done': o.done ? 'Yes' : '', 'Date': o.done ? o.date : '' });
+  });
+  return v;
+}
 
-dash.calc('recentWorkouts', {
-  title: 'Recent workouts', inputs: ['workouts'],
-  fn: (workouts) => workouts.map((w, i) => ({ Key: (ft.day(w['Date']) || '') + '#' + i, Date: ft.day(w['Date']), Type: ft.text(w['Type']), 'Duration (min)': ft.num(w['Duration (min)']), 'What I did': ft.text(w['What I did']) }))
-    .filter((w) => w.Date).sort((a, b) => (a.Date < b.Date ? 1 : a.Date > b.Date ? -1 : 0)).slice(0, 10)
-});
+const Calc = { num, iso, utc, addDays, monday, today, sum, mean, DAY_TYPES, targets, days, thisWeek, last7, realNumbers, periods, overlay };
+root.Calc = Calc; if (typeof module !== 'undefined') module.exports = Calc;
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -5,7 +5,7 @@
  *
  * @OnlyCurrentDoc  (limits the script to this one spreadsheet)
  */
-var VERSION = 2;
+var VERSION = 3;
 var DAY_TYPES = ['Gym', 'Normal', 'Light', 'Free'];
 var MIN_PASSCODE = 12;
 var MAX_WRONG = 20;          // wrong passcodes allowed...
@@ -47,25 +47,30 @@ function doPost(e) {
     checkPasscode_(req.passcode);
     if (req.action === 'read') return json_({ ok: true, version: VERSION, data: readAll_() });
 
-    var writers = { steps: saveSteps_, dayType: saveDayType_, food: addFood_, plan: savePlan_ };
+    var writers = {
+      steps: saveSteps_, dayType: saveDayType_, weight: saveWeight_,
+      food: addFood_, foodEdit: editFood_, foodDelete: deleteFood_, plan: savePlan_
+    };
     if (!Object.prototype.hasOwnProperty.call(writers, req.action)) fail_('Unknown action');
 
     var lock = LockService.getScriptLock();
-    lock.waitLock(15000);
+    lock.waitLock(20000);
     try {
-      // The app sends an id with each save, so a retry never saves twice.
-      var cache = CacheService.getScriptCache();
-      var key = req.id ? 'id_' + String(req.id).slice(0, 80) : null;
-      if (key && cache.get(key)) return json_({ ok: true, repeat: true });
+      // The app sends an id with each save. Ids already used are remembered, so a retry never saves twice.
+      var props = PropertiesService.getScriptProperties();
+      var used = JSON.parse(props.getProperty('IDS') || '[]');
+      var id = req.id ? String(req.id).slice(0, 40) : '';
+      if (id && used.indexOf(id) >= 0) return json_({ ok: true, repeat: true });
       writers[req.action](req);
       SpreadsheetApp.flush();
-      if (key) cache.put(key, '1', 21600);
+      if (id) props.setProperty('IDS', JSON.stringify(used.concat(id).slice(-180)));
     } finally {
       lock.releaseLock();
     }
     return json_({ ok: true });
   } catch (err) {
-    return json_({ ok: false, error: String((err && err.message) || err) });
+    // "refused" means trying the same thing again will not help.
+    return json_({ ok: false, error: String((err && err.message) || err), refused: !!(err && err.refused) });
   }
 }
 
@@ -77,7 +82,7 @@ function checkPasscode_(code) {
   if (!saved) fail_('No passcode set yet');
   var cache = CacheService.getScriptCache();
   var wrong = Number(cache.get('wrong') || 0);
-  if (wrong >= MAX_WRONG) fail_('Too many wrong passcodes. Try again in 10 minutes');
+  if (wrong >= MAX_WRONG) throw new Error('Too many wrong passcodes. Try again in 10 minutes');
   if (typeof code !== 'string' || hash_(props.getProperty('SALT'), code.trim()) !== saved) {
     cache.put('wrong', String(wrong + 1), WRONG_WINDOW);
     fail_('Wrong passcode');
@@ -98,12 +103,14 @@ function readAll_() {
     workouts: rows_('Workouts', 2, 6),
     targets: rows_('Targets', 1, 3),
     plan: rows_('Plan', 2, 16),
-    reports: rows_('Reports', 2, 8)
+    reports: rows_('Reports', 2, 8),
+    quick: rows_('Quick add', 2, 10, true)
   };
 }
 
 // Each row is [row number in the sheet, column A, column B, ...]. Empty rows are left out.
-function rows_(name, first, columns) {
+function rows_(name, first, columns, optional) {
+  if (optional && !SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name)) return [];
   var sheet = sheet_(name);
   var count = sheet.getLastRow() - first + 1;
   if (count < 1) return [];
@@ -119,9 +126,17 @@ function rows_(name, first, columns) {
 
 /* ---------- Saving ---------- */
 
+// An empty value clears the cell, which is how Undo puts it back.
 function saveSteps_(req) {
-  var steps = number_(req.steps, 0, 150000, 'Steps');
-  sheet_('Daily').getRange(dailyRow_(req.date), 7).setValue(Math.round(steps));
+  var cell = sheet_('Daily').getRange(dailyRow_(req.date), 7);
+  if (req.steps === null) cell.clearContent();
+  else cell.setValue(Math.round(number_(req.steps, 0, 150000, 'Steps')));
+}
+
+function saveWeight_(req) {
+  var cell = sheet_('Daily').getRange(dailyRow_(req.date), 10);
+  if (req.weight === null) cell.clearContent();
+  else cell.setValue(Math.round(number_(req.weight, 30, 300, 'Weight') * 10) / 10);
 }
 
 function saveDayType_(req) {
@@ -145,6 +160,33 @@ function addFood_(req) {
   sheet.getRange(row, 1, 1, 7).setValues([[
     serial_(req.date), text_(req.meal), text_(req.item), kcal, protein, text_(req.source), text_(req.notes)
   ]]);
+}
+
+// Finds a food by its date, name, calories and protein. Rows can move, so the row number is only a hint.
+function findFood_(old) {
+  if (!old) fail_('Food is missing');
+  var sheet = sheet_('Food log');
+  var last = sheet.getLastRow();
+  var rows = last > 1 ? sheet.getRange(2, 1, last - 1, 5).getValues() : [];
+  var best = 0;
+  rows.forEach(function (r, i) {
+    var same = iso_(r[0]) === old.date && String(r[2]) === old.item &&
+      Number(r[3] || 0) === Number(old.kcal || 0) && Number(r[4] || 0) === Number(old.protein || 0);
+    if (same && (!best || Math.abs(i + 2 - old.row) <= Math.abs(best - old.row))) best = i + 2;
+  });
+  if (!best) fail_('That food has changed in the sheet. Refresh and try again');
+  return best;
+}
+
+function editFood_(req) {
+  var kcal = number_(req.kcal, 0, 10000, 'Calories');
+  var protein = number_(req.protein, 0, 1000, 'Protein');
+  sheet_('Food log').getRange(findFood_(req.old), 4, 1, 2).setValues([[kcal, protein]]);
+}
+
+// Removes the whole row, so no blank row is left in the middle of the log.
+function deleteFood_(req) {
+  sheet_('Food log').deleteRow(findFood_(req.old));
 }
 
 // Saves or clears one exercise. Week, session and exercise must match the row.
@@ -204,7 +246,11 @@ function text_(v) {
   return s === '' ? '' : "'" + s;
 }
 
-function fail_(message) { throw new Error(message); }
+function fail_(message) {
+  var err = new Error(message);
+  err.refused = true;
+  throw err;
+}
 
 function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
