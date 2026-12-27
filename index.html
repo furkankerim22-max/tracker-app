@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; form-action 'none'; base-uri 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#7d1123">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Fitness">
+<title>Fitness</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="app-setup" hidden><div class="app-box">
+  <img src="icons/icon-192.png" alt="">
+  <h1 class="ff-title">Fitness</h1>
+  <p id="app-a2hs" hidden><b>Add it to your Home Screen first.</b> Tap Share, then Add to Home Screen, and open it from the new icon. Then fill this in there.</p>
+  <p>Connect the app to your Google Sheet. You only do this once on this phone.</p>
+  <form id="app-form" novalidate>
+    <label>Web app link (ends in /exec)<input name="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <label>Passcode<input name="code" type="password" autocomplete="current-password"></label>
+    <div id="app-err" role="alert"></div>
+    <button class="ff-btn ff-primary" id="app-go" type="submit">Connect</button>
+    <button class="ff-btn" id="app-cancel" type="button" hidden>Cancel</button>
+  </form>
+  <p class="ff-cap">Both are kept only on this phone.</p>
+</div></main>
+<div id="dash-root" hidden>
+<div class="ff">
+  <div class="ff-panels">
+  <div class="ff-panel" data-tab="today">
+  <header id="ff-head" class="app-hero">
+    <div class="app-top"><h1 class="ff-title">Fitness</h1><button type="button" class="ff-btn" id="ff-lang" aria-label="Language / Dil">TR</button><button type="button" class="ff-btn" id="app-gear" aria-label="Settings / Ayarlar">⚙︎</button></div>
+    <p class="ff-lead" id="ff-takeaway">On <b data-draw="t-day" class="dash-skeleton">—</b> you ate <b data-draw="t-cal" class="dash-skeleton">—</b> kcal against a <b data-draw="t-target" class="dash-skeleton">—</b> kcal target, with <b data-draw="t-pro" class="dash-skeleton">—</b> g protein of a <b data-draw="t-pgoal" class="dash-skeleton">—</b> g goal.</p>
+    <div class="app-arrow" data-draw="arrow" role="img"><svg class="tgt" viewBox="0 0 26 26"><circle cx="13" cy="13" r="13" fill="#faf1df"/><circle cx="13" cy="13" r="8.5" fill="#7d1123"/><circle cx="13" cy="13" r="4" fill="#e8b84a"/></svg><svg class="arw" viewBox="0 0 52 26"><path d="M4 13H42" stroke="#e8b84a" stroke-width="3"/><path d="M40 7l12 6-12 6z" fill="#e8b84a"/><path d="M0 7l6 6-6 6M6 7l6 6-6 6" stroke="#faf1df" stroke-width="2" fill="none"/></svg></div>
+    <button type="button" id="app-sync"></button>
+  </header>
+
+  
+  </div>
+  <div class="ff-panel" data-tab="log">
+  <h1 class="ff-title">Log</h1>
+  <details class="ff-log" id="ff-log" open>
+    <summary>Log something</summary>
+    <form class="ff-card ff-form" id="ff-f-day">
+      <div class="ff-label">👟 Steps</div>
+      <div class="ff-two"><label>Date <input type="date" name="date" required></label><label>Steps <input name="steps" type="number" min="0" step="1" required inputmode="numeric" placeholder="e.g. 9500"></label></div>
+      <button class="ff-btn ff-primary" type="submit">Save steps</button>
+    </form>
+    <p class="ff-msg" id="ff-saving" hidden>Saving…</p>
+    <p class="ff-msg ff-ok" id="ff-saved" hidden>Added ✓ Saved to your Google Sheet.</p>
+    <p class="ff-msg ff-err" id="ff-failed" hidden>That wasn't saved. Check that Google Sheets is connected and try again, or tell Claude.</p>
+        <div id="ff-quick">
+      <p class="ff-cap">Quick add for today. Anything else, tell Claude.</p>
+      <div class="ff-label">Drinks &amp; shakes</div>
+      <div class="ff-quick">
+        <button type="button" class="ff-btn ff-q" data-q="amer">☕ White Americano · 30 kcal</button>
+        <button type="button" class="ff-btn ff-q" data-q="ufit">🥤 UFIT choc 330 ml · 182 kcal · 30 g</button>
+        <button type="button" class="ff-btn ff-q" data-q="ufit5">🥤 UFIT choc 500 ml · 295 kcal · 50 g</button>
+        <button type="button" class="ff-btn ff-q" data-q="arlas">🍫 Arla choc shake 482 ml · 246 kcal · 26 g</button>
+        <button type="button" class="ff-btn ff-q" data-q="hblack">🥤 Huel Black · 400 kcal · 35 g</button>
+      </div>
+      <div class="ff-label" style="margin-top:var(--cds-gap-md)">Snacks &amp; supplements</div>
+      <div class="ff-quick">
+        <button type="button" class="ff-btn ff-q" data-q="arlay">🍑 Arla peach &amp; raspberry pouch · 140 kcal · 20 g</button>
+        <button type="button" class="ff-btn ff-q" data-q="coll">💧 Sunna collagen · 36 kcal · 10 g</button>
+        <button type="button" class="ff-btn ff-q" data-q="mvan">🍦 Müller vanilla yogurt 210 g · 145 kcal · 20 g</button>
+        <button type="button" class="ff-btn ff-q" data-q="mpud">🍫 Müller choc pudding 200 g · 172 kcal · 20 g</button>
+      </div>
+      <div class="ff-label" style="margin-top:var(--cds-gap-md)">Meals</div>
+      <div class="ff-quick">
+        <button type="button" class="ff-btn ff-q" data-q="bagel">🥯 B Bagel double chicken &amp; tomato · 490 kcal</button>
+        <button type="button" class="ff-btn ff-q" data-q="pepes">🍗 Pepe's rice box + extra chicken · 656 kcal</button>
+      </div>
+      <div class="ff-quick" id="ff-ck">
+        <span class="ff-label">🥙 Etli çiğ köfte</span>
+        <input id="ff-ck-n" type="number" min="1" max="60" step="1" inputmode="numeric" value="" placeholder="15" aria-label="Sıkım" style="width:72px;font:inherit;font-size:16px;color:var(--color-fg);background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:6px;padding:6px 8px">
+        <span class="ff-label">sıkım · 60 kcal each</span>
+        <button type="button" class="ff-btn ff-q" data-q="ck">Add</button>
+      </div>
+    </div>
+  </details>
+  </div>
+
+  <div class="ff-panel" data-tab="today">
+  <section id="ff-day">
+    
+    <div class="ff-todayhead">
+      <h2 class="ff-h2">Today so far</h2>
+      <select class="ff-dt" id="ff-dt" aria-label="Day type" data-draw="dt-pill"><option value="Gym">🏋️ Gym day</option><option value="Normal" selected>🚶 Normal day</option><option value="Light">🌙 Light day</option><option value="Free">🍟 Free day</option></select>
+    </div>
+    <p class="ff-woline" id="ff-woline" data-draw="wo-today" hidden></p>
+    <div class="ff-grid">
+      <div class="ff-card" id="ff-card-cal">
+        <div class="ff-label">Calories eaten</div>
+        <div class="ff-big"><span data-draw="c-cal" class="dash-skeleton">—</span></div>
+        <div class="ff-sub">Target <span data-draw="c-target" class="dash-skeleton">—</span> · left <span data-draw="c-left" class="dash-skeleton">—</span></div>
+        <div class="ff-track" data-draw="bar-cal"></div>
+      </div>
+      <div class="ff-card" id="ff-card-pro">
+        <div class="ff-label">Protein (g)</div>
+        <div class="ff-big"><span data-draw="c-pro" class="dash-skeleton">—</span></div>
+        <div class="ff-sub">Goal <span data-draw="c-pgoal" class="dash-skeleton">—</span> g · <span data-draw="c-pleft" class="dash-skeleton">—</span> g to go</div>
+        <div class="ff-track" data-draw="bar-pro"></div>
+      </div>
+      <div class="ff-card" id="ff-card-steps">
+        <div class="ff-label">Steps</div>
+        <div class="ff-big"><span data-draw="c-steps" class="dash-skeleton">—</span></div>
+        <div class="ff-sub">About <span data-draw="c-skcal" class="dash-skeleton">—</span> kcal burned · goal 8,000</div>
+        <div class="ff-track" data-draw="bar-steps"></div>
+      </div>
+      <div class="ff-card" id="ff-card-week">
+        <div class="ff-label">This week so far</div>
+        <div class="ff-big"><span data-draw="c-wdef" class="dash-skeleton">—</span></div>
+        <div class="ff-sub">Target <span data-draw="c-wtgt" class="dash-skeleton">—</span> · ≈ <span data-draw="c-wfat" class="dash-skeleton">—</span> kg</div>
+      </div>
+      <div class="ff-card" id="ff-card-def">
+        <div class="ff-label">Deficit so far</div>
+        <div class="ff-big"><span data-draw="c-def" class="dash-skeleton">—</span></div>
+        <div class="ff-sub">Target <span data-draw="c-tdef" class="dash-skeleton">—</span> · <span data-draw="c-dtype" class="dash-skeleton">—</span></div>
+      </div>
+      <div class="ff-card" id="ff-card-bank">
+        <div class="ff-label">Weekly bank</div>
+        <div class="ff-big"><span data-draw="c-wbank" class="dash-skeleton">—</span></div>
+        <div class="ff-sub">kcal vs target · Mon–today</div>
+      </div>
+    </div>
+  </section>
+
+  </div>
+
+  <div class="ff-panel" data-tab="trends">
+  <h1 class="ff-title">Trends</h1>
+  <section id="ff-week">
+    <h2 class="ff-h2">Last 7 days</h2>
+    <div class="ff-grid">
+      <div class="ff-card" id="ff-w-def" style="grid-column:1 / -1"><div class="ff-label">Deficit, last 7 days</div><div class="ff-big"><span data-draw="w-def" class="dash-skeleton">—</span> kcal</div><div class="ff-sub">≈ <span data-draw="w-fat" class="dash-skeleton">—</span> kg of fat (7,700 kcal per kg) · includes today so far</div></div>
+      <div class="ff-card" id="ff-w-cal"><div class="ff-label">Avg calories a day</div><div class="ff-big"><span data-draw="w-cal" class="dash-skeleton">—</span></div><div class="ff-sub">Over <span data-draw="w-days" class="dash-skeleton">—</span> logged days</div></div>
+      <div class="ff-card" id="ff-w-pro"><div class="ff-label">Avg protein a day (g)</div><div class="ff-big"><span data-draw="w-pro" class="dash-skeleton">—</span></div></div>
+      <div class="ff-card" id="ff-w-steps"><div class="ff-label">Avg steps a day</div><div class="ff-big"><span data-draw="w-steps" class="dash-skeleton">—</span></div></div>
+      <div class="ff-card" id="ff-w-wo"><div class="ff-label">Workouts</div><div class="ff-big"><span data-draw="w-wo" class="dash-skeleton">—</span></div><div class="ff-sub">Aim for 2–3 a week</div></div>
+    </div>
+  </section>
+
+  <section id="ff-days">
+    
+    <h2 class="ff-h2">Day by day</h2>
+    <p class="ff-cap">Last 14 days, newest first. Green hit the target, orange missed it.</p>
+    <table class="ff-dtab">
+      <thead><tr><th>Day</th><th>kcal</th><th>Protein</th><th>Steps</th><th>Deficit</th></tr></thead>
+      <tbody data-draw="day-rows"></tbody>
+    </table>
+  </section>
+
+  <section id="ff-cal">
+    <h2 class="ff-h2">Calories vs target</h2>
+    <p class="ff-cap">Last 14 days. The line on each bar is that day's target including steps and cardio; orange bars went over it by more than 100 kcal.</p>
+    <div class="ff-chartbox" data-draw="chart-cal"></div>
+  </section>
+
+  <section id="ff-pro">
+    <h2 class="ff-h2">Protein vs goal</h2>
+    <p class="ff-cap">Last 14 days, grams a day. The dashed line is your goal.</p>
+    <div class="ff-chartbox" data-draw="chart-pro"></div>
+  </section>
+
+  <section id="ff-steps">
+    <h2 class="ff-h2">Steps vs goal</h2>
+    <p class="ff-cap">Last 14 days. The dashed line is the 8,000 daily minimum; green bars hit it.</p>
+    <div class="ff-chartbox" data-draw="chart-steps"></div>
+  </section>
+
+  <section id="ff-weight">
+    <h2 class="ff-h2">Weight</h2>
+    <p class="ff-cap">Weekly weigh-ins, first thing in the morning.</p>
+    <div class="ff-chartbox" data-draw="chart-weight"></div>
+  </section>
+
+  </div>
+
+  <div class="ff-panel" data-tab="gym">
+  <section id="ff-gym">
+    
+    <div class="ff-gnav">
+      <h2 class="ff-h2">Workout plan <span id="ff-gym-prog" class="ff-sub"></span></h2>
+      <select id="ff-gym-week" aria-label="Pick a week" style="flex:0 1 auto;font-size:13px;padding:4px 8px;border-radius:999px" hidden></select>
+      <button type="button" class="ff-btn" id="ff-gym-prev" aria-label="Previous session">‹</button>
+      <select id="ff-gym-pick" aria-label="Pick a session"></select>
+      <button type="button" class="ff-btn" id="ff-gym-next" aria-label="Next session">›</button>
+    </div>
+        <div class="ff-exs" data-draw="gym-rows"></div>
+    <p class="ff-msg ff-err" id="ff-gym-failed" hidden>That wasn't saved. Check that Google Sheets is connected and try again, or tell Claude.</p>
+  </section>
+
+  <section id="ff-workouts">
+    <h2 class="ff-h2">Recent workouts</h2>
+    <div class="ff-wrap">
+      <table class="ff-table">
+        <thead><tr><th>Date</th><th>Type</th><th class="ff-n">Minutes</th><th>What I did</th></tr></thead>
+        <tbody data-draw="wo-rows"></tbody>
+      </table>
+    </div>
+  </section>
+  </div>
+
+  <div class="ff-panel" data-tab="food">
+  <section id="ff-food">
+    
+    <div class="ff-fnav">
+      <h2 class="ff-h2">Food on <span id="ff-food-day">—</span></h2>
+      <button type="button" class="ff-btn" id="ff-food-prev" aria-label="Previous day">‹</button>
+      <select id="ff-food-pick" aria-label="Pick a day"></select>
+      <button type="button" class="ff-btn" id="ff-food-next" aria-label="Next day">›</button>
+    </div>
+    <p class="ff-cap">Any of the last 14 days with food logged.</p>
+    <div class="ff-wrap">
+      <table class="ff-table">
+        <thead><tr><th>Meal</th><th>Item</th><th class="ff-n">kcal</th><th class="ff-n">Protein (g)</th><th>Source</th></tr></thead>
+        <tbody data-draw="food-rows"></tbody>
+      </table>
+    </div>
+  </section>
+  </div>
+
+  <div class="ff-panel" data-tab="reports">
+  
+  <div class="fr-head">
+    <h1 class="ff-title">Reports</h1>
+    <div class="fr-controls">
+      <button type="button" class="fr-tab on" data-mode="week" aria-pressed="true">Weekly</button>
+      <button type="button" class="fr-tab" data-mode="month" aria-pressed="false">Monthly</button>
+      <select data-draw="period" aria-label="Period"></select>
+    </div>
+  </div>
+  <section id="ff-calib" hidden>
+    <h2 class="ff-h2">Your real numbers</h2>
+    <p class="ff-cap">From all your weigh-ins vs what you logged so far (not just this month). Gets more accurate every week.</p>
+    <div class="ff-grid">
+      <div class="ff-card" id="ff-c-tdee"><div class="ff-label">True maintenance (your burn incl. steps)</div><div class="ff-big"><span data-draw="cal-tdee" class="dash-skeleton">—</span></div><div class="ff-sub" data-draw="cal-sub">—</div></div>
+      <div class="ff-card" id="ff-c-eta" data-draw="eta-card"><div class="ff-label">Goal weight projected</div><div class="ff-big"><span data-draw="cal-eta" class="dash-skeleton">—</span></div><div class="ff-sub" data-draw="cal-eta-sub">—</div></div>
+    </div>
+  </section>
+  <section class="ff-card" id="fr-verdict">
+    <div class="ff-label">Verdict</div>
+    <p class="fr-verdict" data-draw="r-verdict">—</p>
+    <dl class="fr-notes">
+      <dt>Went well</dt><dd data-draw="r-well">—</dd>
+      <dt>To fix</dt><dd data-draw="r-fix">—</dd>
+      <dt>Focus next</dt><dd data-draw="r-focus">—</dd>
+    </dl>
+  </section>
+  <div class="fr-tiles" id="fr-tiles">
+    <div class="ff-card"><div class="ff-label">Weight change</div><div class="ff-big" data-draw="w-val">—</div><div class="ff-sub" data-draw="w-sub">—</div></div>
+    <div class="ff-card"><div class="ff-label">Avg calories</div><div class="ff-big" data-draw="k-val">—</div><div class="ff-sub" data-draw="k-sub">—</div></div>
+    <div class="ff-card"><div class="ff-label">Avg protein</div><div class="ff-big" data-draw="p-val">—</div><div class="ff-sub" data-draw="p-sub">—</div></div>
+    <div class="ff-card"><div class="ff-label">Avg steps</div><div class="ff-big" data-draw="s-val">—</div><div class="ff-sub" data-draw="s-sub">—</div></div>
+    <div class="ff-card"><div class="ff-label">Deficit</div><div class="ff-big" data-draw="d-val">—</div><div class="ff-sub" data-draw="d-sub">—</div></div>
+    <div class="ff-card"><div class="ff-label">Fat lost (from deficit)</div><div class="ff-big" data-draw="f-val">—</div><div class="ff-sub">Deficit ÷ 7,700 kcal per kg</div></div>
+    <div class="ff-card" style="grid-column:1 / -1"><div class="ff-label">Gym sessions</div><div class="ff-big" data-draw="g-val">—</div><div class="ff-sub">Plan: 3 a week</div></div>
+  </div>
+  <section id="fr-c-kcal"><h2 class="ff-h2">Calories vs day target (incl. steps + cardio)</h2><div class="fr-chart" data-draw="ch-kcal"></div></section>
+  <section id="fr-c-def"><h2 class="ff-h2">Daily deficit vs target deficit</h2><div class="fr-chart" data-draw="ch-def"></div></section>
+  <section id="fr-c-steps"><h2 class="ff-h2">Steps (dashed line = 8,000)</h2><div class="fr-chart" data-draw="ch-steps"></div></section>
+  <section id="fr-c-protein"><h2 class="ff-h2">Protein (dashed line = 140 g)</h2><div class="fr-chart" data-draw="ch-protein"></div></section>
+  <section id="fr-c-weight"><h2 class="ff-h2">Monday weigh-ins</h2><div class="fr-chart" data-draw="ch-weight"></div></section>
+  <section id="fr-s-gym"><h2 class="ff-h2">Gym this week</h2><div class="ff-wrap"><table class="fr-table"><thead><tr><th>Session</th><th>Exercise</th><th>Weight</th><th>Reps</th></tr></thead><tbody data-draw="rgym-rows"></tbody></table></div></section>
+  <section id="fr-s-weeks" hidden><h2 class="ff-h2">Week by week</h2><div class="ff-wrap"><table class="fr-table"><thead><tr><th>Week</th><th>kcal</th><th>Protein</th><th>Steps</th><th>Deficit</th><th>Bank</th><th>Weight</th><th>Gym</th></tr></thead><tbody data-draw="week-rows"></tbody></table></div></section>
+  </div>
+  </div>
+</div>
+<nav class="ff-tabs" role="tablist" aria-label="Sections">
+  <button type="button" class="ff-tab" role="tab" data-go="today" aria-selected="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Today</button>
+  <button type="button" class="ff-tab" role="tab" data-go="trends" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Trends</button>
+  <button type="button" class="ff-tab" role="tab" data-go="reports" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M9 17v-3M12 17v-6M15 17v-4"/></svg>Reports</button>
+  <button type="button" class="ff-tab" role="tab" data-go="food" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M5 3v8a3 3 0 0 0 6 0V3M8 3v18M17 21V3c-2 1-3 4-3 8h3"/></svg>Food</button>
+  <button type="button" class="ff-tab" role="tab" data-go="gym" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M6 7v10M18 7v10M3 9.5v5M21 9.5v5M6 12h12"/></svg>Gym</button>
+  <button type="button" class="ff-tab" role="tab" data-go="log" aria-selected="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Log</button>
+</nav>
+</div>
+<script src="js/d3.min.js"></script>
+<script src="js/core.js"></script>
+<script src="js/lang.js"></script>
+<script src="js/calc.js"></script>
+<script src="js/draw.js"></script>
+<script src="js/gym.js"></script>
+<script src="js/reports.js"></script>
+<script src="js/log.js"></script>
+</body>
+</html>

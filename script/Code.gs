@@ -2,8 +2,10 @@
  * Tracker app: the link between the app and this Google Sheet.
  * There is no passcode or personal data in this file.
  * Set the passcode from the sheet itself: menu "Tracker app" > "Set passcode".
+ *
+ * @OnlyCurrentDoc  (limits the script to this one spreadsheet)
  */
-var VERSION = 1;
+var VERSION = 2;
 var DAY_TYPES = ['Gym', 'Normal', 'Light', 'Free'];
 var MIN_PASSCODE = 12;
 var MAX_WRONG = 20;          // wrong passcodes allowed...
