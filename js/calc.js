@@ -64,6 +64,9 @@ function realNumbers(ds, T, t) {
   return Object.assign(out, { ready: true, days: ate.length, model: Math.round(model), real: Math.round(real), diff: Math.round(real - model), rate, now, weeks: weeks == null ? null : Math.round(weeks), eta });
 }
 
+// The weigh-in that starts a week: Monday, or Tuesday when Monday was missed.
+function weighDay(ds, w) { const has = (x) => ds.some((d) => d.date === x && d.weight != null), t = addDays(w, 1); return !has(w) && has(t) ? t : w; }
+
 // Every Monday to Sunday week and every month with food logged.
 function periods(ds, plan) {
   const kg = ds.filter((d) => d.weight != null), out = [], gym = {};
@@ -77,7 +80,7 @@ function periods(ds, plan) {
       steps: mean(d, 'steps'), stepDays: d.filter((x) => x.steps >= 8000).length, deficit, target, bank: deficit - target, fatKg: deficit / 7700,
       startKg: s0 ? s0.weight : null, endKg: e0 ? e0.weight : null, change: s0 && e0 ? Math.round((e0.weight - s0.weight) * 10) / 10 : null, gym: sessions });
   };
-  [...new Set(ds.filter((d) => d.logged).map((d) => monday(d.date)))].sort().forEach((w) => { const e = addDays(w, 6); build('week', w, w, e, lastBy(w) || firstIn(w, e), addDays(w, 7), gym[w] ? gym[w].size : 0); });
+  [...new Set(ds.filter((d) => d.logged).map((d) => monday(d.date)))].sort().forEach((w) => { const e = addDays(w, 6); build('week', w, w, e, lastBy(weighDay(ds, w)) || firstIn(w, e), weighDay(ds, addDays(w, 7)), gym[w] ? gym[w].size : 0); });
   [...new Set(ds.filter((d) => d.logged).map((d) => d.date.slice(0, 7)))].sort().forEach((m) => {
     const s = m + '-01', e = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).toISOString().slice(0, 10);
     build('month', m, s, e, lastBy(addDays(s, 5)) || firstIn(s, e), addDays(e, 6), Object.keys(gym).filter((w) => w >= s && w <= e).reduce((n, w) => n + gym[w].size, 0));
@@ -104,6 +107,6 @@ function overlay(data, ops) {
   return v;
 }
 
-const Calc = { num, iso, utc, addDays, monday, today, sum, mean, DAY_TYPES, targets, days, thisWeek, last7, realNumbers, periods, overlay };
+const Calc = { num, iso, utc, addDays, monday, today, sum, mean, DAY_TYPES, targets, days, thisWeek, last7, realNumbers, weighDay, periods, overlay };
 root.Calc = Calc; if (typeof module !== 'undefined') module.exports = Calc;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,6 +1,6 @@
 /* The screens. Everything is drawn from Core.view(), and every tap goes through ACT. */
 (function () {
-  const VERSION = '1.4.1', $ = (s, r) => (r || document).querySelector(s), C = Calc;
+  const VERSION = '1.5', $ = (s, r) => (r || document).querySelector(s), C = Calc;
   const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }, put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   let lang = get('lang', /^tr/i.test(navigator.language) ? 'tr' : 'en'), T = TEXT[lang];
   const S = { tab: 'today', food: null, gym: { week: null, session: null, open: null, drafts: {}, allW: false }, prog: { seg: 'recent', week: null, month: null, full: false, days: false, res: false, lifts: false }, weigh: '', scroll: {} };
@@ -71,12 +71,12 @@
     const left = d.earned - d.calories, over = left < 0, pGo = Math.max(0, G.protein - Math.round(d.protein)), sGo = 8000 - (d.steps || 0);
     const wo = M.v.workouts.filter((x) => C.iso(x['Date']) === t).map((x) => String(x['Type'] || '').replace(/^Gym · /, ''));
     const line = [wo.join(', '), d.weights ? '+' + n(d.weights) + ' kcal ' + T.weights : '', d.cardio ? '+' + n(d.cardio) + ' kcal ' + T.cardio : ''].filter(Boolean).join(' · ');
-    const monday = C.utc(t).getUTCDay() === 1 && d.weight == null;
+    const wd = C.utc(t).getUTCDay(), mon = M.day(C.addDays(t, -1)), late = wd === 2 && !(mon && mon.weight != null), box = wd === 1 || late, has = d.weight != null;
     return `<header class="hd td"><h1>${long(t)}${line ? `<small>${esc(line)}</small>` : ''}</h1>${btn('type', T.type[d.type], 'pill')}${btn('settings', svg('gear'), 'ib', ` aria-label="${T.settings}"`)}</header>
     <div class="top">${btn('go', `<i>${over ? T.over : T.left}</i><span class="n${over && left < -100 ? ' w' : ''}${n(Math.abs(left)).length > 5 ? ' s' : ''}">${n(Math.abs(left))}</span><em>${T.eaten} ${n(d.calories)} · ${T.target} ${n(d.earned)}</em>`, 'hero', ' data-v="food"')}${SEAL}</div>
     <div class="tr big"><u class="${over && left < -100 ? 'w' : ''}" style="width:${Math.min(100, d.calories / d.earned * 100)}%"></u></div>
     ${btn('hadith', `${T.hadith} <small>${T.hadithSrc}</small>`, 'had')}
-    ${monday ? `<form class="weigh" data-f="weigh"><label for="wg"><b>${T.weighIn}</b><em>${T.weighHint}</em></label><input id="wg" name="kg" inputmode="decimal" autocomplete="off" placeholder="${T.kg}" value="${esc(S.weigh)}"><button class="go">${T.save}</button></form>` : ''}
+    ${!box ? '' : has && !S.reweigh ? `<div class="weigh set"><span><b>${T.weightToday}</b></span><strong>${n2(d.weight, 1)} kg</strong>${btn('reweigh', T.changeIt, 'pill')}</div>` : `<form class="weigh" data-f="weigh"><label for="wg"><b>${late ? T.weighLate : T.weighIn}</b><em>${T.weighHint}</em></label><input id="wg" name="kg" inputmode="decimal" autocomplete="off" placeholder="${T.kg}" value="${esc(S.weigh || (has ? n(d.weight, 1) : ''))}"><button class="go">${T.save}</button></form>`}
     <div class="gr">${cell(T.protein, n(d.protein) + ' g', pGo ? T.toGo(n(pGo)) : T.goalHit, { a: 'go', d: ' data-v="food"', bar: d.protein / G.protein })}${cell(T.steps, d.steps == null ? '–' : n(d.steps), d.steps == null ? T.noSteps : sGo > 0 ? T.stepsToGo(n(sGo)) : T.goalHit, { a: 'add', d: ' data-focus="1"', bar: (d.steps || 0) / 8000 })}
     ${cell(T.deficit, d.logged ? n(d.deficit) : '–', T.target + ' ' + n(d.targetDeficit), { a: 'prog', d: ' data-v="week"' })}${cell(T.bank, w.days ? sign(w.bank) : '–', !w.days ? '' : w.bank > 0 ? T.ahead : w.bank < 0 ? T.behind : T.onTarget, { a: 'prog', d: ' data-v="week"', c: !w.days ? '' : w.bank >= 0 ? 'pos' : 'neg' })}
     ${btn('prog', `<span><i>${T.thisWeek}</i><em>${T.target} ${n(w.target)}${w.days ? ' · ' + T.fat(n2(w.fatKg, 2)) : ''}</em></span><strong>${w.days ? n(w.deficit) : '–'}</strong>`, 'c wide', ' data-v="week"')}
@@ -144,6 +144,13 @@
   const pick = (k, vals, cur, f, label, i) => { const o = vals.map(String); if (cur !== '' && cur != null && !o.includes(String(cur))) o.push(String(cur)); return `<label class="pk"><em>${label}</em><select data-k="${k}"${i == null ? '' : ` data-i="${i}"`}>${o.map((v) => `<option value="${esc(v)}"${String(cur) === v ? ' selected' : ''}>${esc(f ? f(v) : v)}</option>`).join('')}</select></label>`; };
   const pm = (k, i, inner) => `<div class="pm">${inner}<div>${btn('step', '−', '', ` data-k="${k}" data-i="${i}" data-v="-1" aria-label="−"`)}${btn('step', '+', '', ` data-k="${k}" data-i="${i}" data-v="1" aria-label="+"`)}</div></div>`;
   const kgPick = (d, i, label) => (d.other === i ? `<label class="pk"><em>${label}</em><input data-k="w" data-i="${i}" inputmode="decimal" placeholder="kg" value="${esc(d.w[i])}"></label>` : pick('w', (d.w[i] ? [] : ['']).concat(d.opts, '__'), d.w[i], (v) => (v === '__' ? T.otherW : v === '' ? '–' : v === 'BW' ? 'BW' : n(+v, 1) + ' kg'), label, i));
+  // One button: green while the boxes still say the aim, red Save once a number is changed.
+  function mainBtn(X, r, d) {
+    const A = X.aimsFor(r, d.used), done = X.isDone(r), v = values(d), num = d.r ? d.r.length : 0;
+    const full = (s) => { const p = String(s).split('/').map((x) => x.trim().replace(/s$/, '')); return (p.length === 1 ? Array(num).fill(p[0]) : p).join('/'); };
+    const is = !done && num && (A.w || A.r) && (!A.w || full(A.w) === full(v.w)) && (!A.r || full(A.r) === full(v.r));
+    return is ? btn('hit', T.hitAim, 'gn') : btn('save', done ? T.update : T.save, 'go');
+  }
   function exercise(g, r, i) {
     const X = g.X, used = String(r['Used swap'] || '').trim(), done = X.isDone(r), st = done ? X.aimStatus(r, X.kindOf(r, used)) : null, A0 = X.aimsFor(r, used);
     if (g.open !== r.Row) return btn('open', `<span>${done ? `<s class="${st === 'miss' ? 'm' : ''}">✓</s>` : ''}${esc(used || r['Exercise'])}</span><em>${done ? pair(r['Weight'], r['Reps']) : pair(A0.w, A0.r)}</em>`, 'ex sm' + (done ? ' dn' : ''), ` data-v="${r.Row}"`);
@@ -165,7 +172,7 @@
       <div class="two"><div><em>${T.aim}</em>${pair(A.w, A.r) || '–'}</div><div><em>${done ? T.youDid : T.lastTime}</em>${done ? pair(r['Weight'], r['Reps']) : last ? pair(last.w, last.rp) : T.first}</div></div>
       <div class="sets${d.per ? ' per' : ''}${lift ? '' : ' cardio'}" data-row="${r.Row}">${f}</div>
       ${lift ? `<div class="lk">${btn('sets', T.addSet, '', ' data-v="1"')}${d.r.length > 1 ? btn('sets', T.rmSet, '', ' data-v="-1"') : ''}${d.kind === 'lift' ? btn('per', d.per ? T.oneWeight : T.perSet) : ''}</div>` : ''}
-      <div class="btns">${!done && lift && (A.w || A.r) ? btn('hit', T.hitAim, 'gn') : ''}${btn('save', done ? T.update : T.save, 'go')}</div>
+      <div class="btns">${mainBtn(X, r, d)}</div>
       ${done ? `<div class="lk">${btn('clear', T.undoEx)}</div>` : ''}</article>`;
   }
   function gym() {
@@ -199,7 +206,7 @@
     const rep = M.v.reports.find((r) => String(r['Type']).trim().toLowerCase() === type && String(r['Period']).trim().slice(0, type === 'week' ? 10 : 7) === c.key), verdict = rep ? String(rep['Verdict'] || '') : '';
     const cut = verdict.length > 150 ? (verdict.slice(0, 220).match(/^.{40,}?[.!?](?=\s)/) || [verdict.slice(0, 140) + '…'])[0] : verdict, rows = M.ds.filter((d) => d.logged && d.date >= c.start && d.date <= c.end && d.date <= M.t);
     const report = !rep ? `<p class="note">${T.noReport}</p>` : `<p class="vd">${esc(p.full ? verdict : cut)}</p>` + (p.full ? [['well', 'Went well'], ['fix', 'To fix'], ['focus', 'Focus']].filter((x) => rep[x[1]]).map((x) => `<h2 class="q">${T[x[0]]}</h2><p class="vt">${esc(rep[x[1]])}</p>`).join('') : '') + btn('more', p.full ? T.less2 : T.report, 'more', ' data-v="full"');
-    const wUp = c.end >= M.t ? C.addDays(C.monday(c.end), 7) : C.addDays(c.end, 7), kg = M.ds.filter((d) => d.weight != null && d.date <= wUp && d.date <= M.t);
+    const wUp = type === 'week' ? C.weighDay(M.ds, C.addDays(c.key, 7)) : c.end >= M.t ? C.addDays(C.monday(c.end), 7) : C.addDays(c.end, 7), kg = M.ds.filter((d) => d.weight != null && d.date <= wUp && d.date <= M.t);
     const tiles = `<div class="gr">${cell(T.weightLine, c.change == null ? '–' : sign(c.change, 1) + ' kg', c.startKg == null ? T.noWeigh : c.endKg == null ? T.fromNext(n(c.startKg, 1)) : T.from(n(c.startKg, 1), n(c.endKg, 1)), ok(c.change < 0))}${cell(T.bank === 'Weekly bank' && type === 'month' ? 'Bank' : type === 'month' ? 'Aylık fark' : T.bank, sign(c.bank), T.deficitOf(n(c.deficit), n(c.target)), { c: c.bank >= 0 ? 'pos' : 'neg' })}${cell(T.calDay, n(c.calories), T.target + ' ' + n(c.earned), ok(c.calories <= c.earned))}${cell(T.proDay, n(c.protein) + ' g', T.daysAt(c.proteinDays, c.days, P + '+'), ok(c.protein >= P))}${cell(T.stepDay, n(c.steps), T.daysAt(c.stepDays, c.days, lang === 'tr' ? '8 bin+' : '8k+'), ok(c.steps >= 8000))}${cell(T.gym, T.sessions(c.gym), type === 'week' ? T.aim4 : '', ok(type === 'week' && c.gym >= 4))}${`<div class="c wide"><span><i>${T.fatLost}</i><em>${T.fromDeficit}</em></span><strong>${n2(c.fatKg, 2)} kg</strong></div>`}</div>`;
     let end;
     if (type === 'week') {
@@ -256,7 +263,7 @@
   }
   document.addEventListener('visibilitychange', () => awake());
   const tab = (k) => `<button type="button" data-a="go" data-v="${k}"${S.tab === k ? ' aria-current="page"' : ''}>${svg(k)}${T[k]}</button>`;
-  function go(t) { const v = $('#view'); S.scroll[S.tab] = v.scrollTop; const back = S.tab !== t; S.tab = t; if (document.activeElement) document.activeElement.blur(); render(); v.scrollTop = back ? S.scroll[t] || 0 : 0; }
+  function go(t) { const v = $('#view'); S.scroll[S.tab] = v.scrollTop; const back = S.tab !== t; S.tab = t; S.reweigh = false; if (document.activeElement) document.activeElement.blur(); render(); v.scrollTop = back ? S.scroll[t] || 0 : 0; }
 
   /* ---------- Sheets that slide up ---------- */
   function openSheet(s) { sheet = s; drawSheet(); const e = $('#sheet'); e.hidden = false; requestAnimationFrame(() => e.classList.add('up')); chrome(); }
@@ -351,8 +358,9 @@
   /* ---------- Every button ---------- */
   const ACT = {
     go: (d) => { closeSheet(); go(d.v); }, settings: () => go('settings'), prog: (d) => { S.prog.seg = d.v; if (d.v === 'week') S.prog.week = null; S.scroll.progress = 0; go('progress'); },
-    add: (d) => { if (sheet && sheet.kind === 'add') { closeSheet(); return; } if (!Core.ready()) return; openSheet({ kind: 'add', day: 't', other: C.addDays(C.today(), -2) }); if (d.focus) { const i = $('#sheet [name=steps]'); if (i) { i.focus({ preventScroll: true }); $('#sheet .box').scrollTop = 1e5; } } },
+    add: (d) => { if (sheet && sheet.kind === 'add') { closeSheet(); return; } if (!Core.ready()) return; const t = C.today(), on = S.tab === 'food' && S.food && S.food < t ? S.food : t, y = C.addDays(t, -1); openSheet({ kind: 'add', day: on === t ? 't' : on === y ? 'y' : 'o', other: on < y ? on : C.addDays(t, -2) }); if (d.focus) { const i = $('#sheet [name=steps]'); if (i) { i.focus({ preventScroll: true }); $('#sheet .box').scrollTop = 1e5; } } },
     close: closeSheet, undo: () => { const f = undoFn; undoFn = null; $('#toast').hidden = true; if (f) { f(); toast(T.undone); } },
+    reweigh: () => { S.reweigh = true; render(); const i = $('#wg'); if (i) { i.focus(); i.select(); } },
     type: () => openSheet({ kind: 'type' }), hadith: () => openSheet({ kind: 'hadith' }),
     settype: (d) => { const b = M.day(M.t).type; closeSheet(); if (b !== d.v) setDay('dayType', 'dayType', M.t, d.v, b, T.type[d.v]); },
     fday: (d) => { S.food = C.addDays(S.food && S.food <= M.t ? S.food : M.t, +d.v); if (S.food >= M.t) S.food = null; render(); },
@@ -405,14 +413,14 @@
     const { d } = openRow(), i = +el.dataset.i;
     if (k === 'w') { if (v === '__') { d.other = i; d.w[i] = ''; el.blur(); render(); const x = $('.sets input'); if (x) x.focus(); return; } const y = el.tagName === 'INPUT' ? numIn(v) : v; d.w[i] = y == null ? '' : String(y); if (el.tagName === 'INPUT' && y != null) { if (!d.opts.includes(String(y))) d.opts.push(String(y)); d.other = null; el.blur(); render(); } }
     else if (k === 'r') d.r[i] = v; else d[k] = v;
-    keepDraft(d);
+    keepDraft(d); const o = openRow(), b = $('#open .btns'); if (b) b.innerHTML = mainBtn(o.g.X, o.r, o.d);
   });
   document.addEventListener('input', (e) => { if (e.target.id === 'wg') S.weigh = e.target.value; if (e.target.id === 'fs') { sheet.q = e.target.value; $('#sheet .box').classList.toggle('fs', !!flat(sheet.q)); $('#again').innerHTML = again(sheet.q); } });
   document.addEventListener('focusout', () => setTimeout(() => { if (held) render(); }, 60));
   document.addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.target, k = f.dataset.f, x = f.elements;
     if (k === 'steps') { const v = numIn(x.steps.value), d = addDay(), day = M.day(d); if (v == null || v < 0 || v > 150000) { x.steps.focus(); return; } if (!day) { toast(T.err['That date is not in the Daily tab']); return; } closeSheet(); setDay('steps', 'steps', d, Math.round(v), day.steps, T.stepsSaved + ': ' + n(v) + (d === C.today() ? '' : ' · ' + short(d))); }
-    if (k === 'weigh') { const v = numIn(x.kg.value); if (v == null || v < 30 || v > 300) { x.kg.focus(); return; } S.weigh = ''; x.kg.blur(); setDay('weight', 'weight', M.t, Math.round(v * 10) / 10, null, T.weightSaved + ': ' + n(v, 1) + ' kg'); }
+    if (k === 'weigh') { const v = numIn(x.kg.value); if (v == null || v < 30 || v > 300) { x.kg.focus(); return; } const day = M.day(M.t), last = M.past.filter((q) => q.weight != null && q.date < M.t).pop(), kg = Math.round(v * 10) / 10; S.weigh = ''; S.reweigh = false; x.kg.blur(); if (kg === day.weight) { render(); return; } setDay('weight', 'weight', M.t, kg, day.weight, T.weightSaved + ': ' + n(kg, 1) + ' kg' + (last ? ' (' + (kg === last.weight ? '±0' : sign(kg - last.weight, 1)) + ')' : '')); }
     if (k === 'unit') { const v = Math.round(numIn(x.n.value) || 0); if (!(v >= 1 && v <= 200)) { x.n.focus(); return; } const b = sheet.g[+f.dataset.g].b[+f.dataset.b]; x.n.value = ''; x.n.blur(); addFoods(addDay(), b.items, v + ' ' + b.unit + ' ' + b.label, v); }
     if (k === 'item') { const a = numIn(x.k.value), p = numIn(x.p.value) || 0; if (a == null || a < 0 || a > 10000 || p < 0 || p > 1000) { x.k.focus(); return; } const o = oldOf(sheet.f); closeSheet(); if (a === o.kcal && p === o.protein) return; const id = Core.save({ action: 'foodEdit', old: o, kcal: a, protein: p }, T.op.foodEdit + ': ' + o.item); toast(T.changed + ': ' + o.item, () => { if (!Core.cancel(id)) Core.save({ action: 'foodEdit', old: Object.assign({}, o, { kcal: a, protein: p }), kcal: o.kcal, protein: o.protein }, T.op.foodEdit + ': ' + o.item); }); }
     if (k === 'connect') {
