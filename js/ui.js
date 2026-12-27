@@ -1,6 +1,6 @@
 /* The screens. Everything is drawn from Core.view(), and every tap goes through ACT. */
 (function () {
-  const VERSION = '1.1', $ = (s, r) => (r || document).querySelector(s), C = Calc;
+  const VERSION = '1.2', $ = (s, r) => (r || document).querySelector(s), C = Calc;
   const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }, put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   let lang = get('lang', /^tr/i.test(navigator.language) ? 'tr' : 'en'), T = TEXT[lang];
   const S = { tab: 'today', food: null, gym: { week: null, session: null, open: null, drafts: {}, how: false, allW: false }, prog: { seg: 'recent', week: null, month: null, full: false, days: false, res: false, lifts: false }, weigh: '', scroll: {} };
@@ -342,6 +342,24 @@
     lang: (d) => { lang = d.v; T = TEXT[lang]; put('lang', lang); document.documentElement.lang = lang; if ($('#setup').hidden) render(); else setup(); }, look: (d) => { put('look', d.v); applyTheme(); render(); },
     refresh: () => Core.refresh(), retry: (d) => Core.retry(d.v), discard: (d) => Core.discard(d.v), relink: () => setup(), cancel: () => { $('#setup').hidden = true; $('#app').hidden = false; }
   };
+  // Swipe left or right on Food (days), Gym (sessions) and Progress (weeks, months): the same as tapping the arrows.
+  let sw = null;
+  const beside = (dir) => { // the button a swipe stands for; dir 1 = next, -1 = back
+    if (S.tab === 'gym') { const b = [...document.querySelectorAll('[data-a=sess]')], i = b.findIndex((x) => x.getAttribute('aria-selected') === 'true'); return i < 0 ? null : b[i + dir]; }
+    if (S.tab === 'food' || S.tab === 'progress') { const b = document.querySelectorAll('#view .nav button'); return b.length ? b[dir > 0 ? b.length - 1 : 0] : null; }
+    return null;
+  };
+  const view = $('#view');
+  view.addEventListener('touchstart', (e) => { const t = e.touches[0]; sw = e.touches.length > 1 || sheet || e.target.closest('input') ? null : { x: t.clientX, y: t.clientY }; }, { passive: true });
+  view.addEventListener('touchcancel', () => { sw = null; });
+  view.addEventListener('touchend', (e) => {
+    if (!sw) return; const t = e.changedTouches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y; sw = null;
+    if (Math.abs(dx) < 55 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const dir = dx < 0 ? 1 : -1, b = beside(dir); if (!b || b.disabled) return;
+    if (e.cancelable) e.preventDefault(); // a swipe is not a tap
+    b.click(); view.scrollTop = 0; view.classList.remove('sl', 'sr'); void view.offsetWidth; view.classList.add(dir > 0 ? 'sl' : 'sr');
+  }, { passive: false });
+  view.addEventListener('animationend', () => view.classList.remove('sl', 'sr'));
   document.addEventListener('click', (e) => { if (e.target.id === 'net') { closeSheet(); go('settings'); return; } if (e.target.id === 'sheet') { closeSheet(); return; } const b = e.target.closest('[data-a]'); if (b && !b.disabled) ACT[b.dataset.a](b.dataset, b); });
   document.addEventListener('change', (e) => {
     const el = e.target, k = el.dataset.k; if (!k) return; const v = el.value;
